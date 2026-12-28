@@ -20,6 +20,7 @@ class Project(Base, IdMixin, DomainMixin, TimestampMixin, VersionMixin):
     )
 
     no: Mapped[str] = mapped_column(String(64), nullable=False)
+    original_no: Mapped[str | None] = mapped_column(String(64), index=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     type: Mapped[str] = mapped_column(String(32), default="OTHER", nullable=False)
     customer_id: Mapped[int | None] = mapped_column(Integer, index=True)

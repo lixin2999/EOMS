@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
 from sqlalchemy import select
 
 from app.api.response import ok
@@ -151,6 +152,14 @@ def get_project(project_id: int, db: DbSession, ctx: Scope) -> dict:
         {**to_dict(member), "user_name": names.get(member.user_id, "")} for member in members
     ]
     data["deviation"] = project_service.project_deviation(db, ctx, project.id)
+    from app.services.contract import center as contract_center
+    from app.services.customer import crm
+
+    data["contract_summary"] = contract_center.project_contract_summary(db, project.id)
+    if project.customer_id:
+        customer = db.get(Customer, project.customer_id)
+        if customer is not None:
+            data["customer_credit"] = crm.credit_view(db, customer)
     return ok(data)
 
 
@@ -197,6 +206,24 @@ def confirm_plan(project_id: int, db: DbSession, user: CurrentUser, ctx: Scope) 
 def start_execution(project_id: int, db: DbSession, user: CurrentUser, ctx: Scope) -> dict:
     project = project_service.start_execution(db, user, ctx, project_id)
     return ok(_project_row(db, project), "项目已进入执行阶段")
+
+
+@router.post(
+    "/{project_id}/contract-draft",
+    summary="立项通过后一键创建客户销售合同草稿",
+    dependencies=[Depends(require_permission("contract:create", "contract:manage"))],
+)
+def create_contract_draft(
+    project_id: int,
+    db: DbSession,
+    user: CurrentUser,
+    ctx: Scope,
+    payload: dict[str, Any] = Body(default={}),
+) -> dict:
+    from app.services.contract import center as contract_center
+
+    item = contract_center.create_draft_from_project(db, user, ctx, project_id, payload or {})
+    return ok(to_dict(item), "销售合同草稿已创建")
 
 
 @router.get("/{project_id}/baseline", summary="项目计划基线", dependencies=[VIEW])

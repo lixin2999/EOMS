@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-# 费用科目（与 scripts/seed.py 预置科目一致）
+# 费用科目编码映射（与系统内置预算/成本科目保持一致）
 CATEGORY_ACCOUNT: dict[str, str] = {
     "TRAVEL": "5601",
     "ENTERTAIN": "5602",

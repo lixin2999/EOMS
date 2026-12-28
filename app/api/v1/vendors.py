@@ -63,6 +63,36 @@ def _files(db, file_ids: Iterable[int | None]) -> dict[int, dict]:
     return {item.id: file_brief(item) for item in rows}
 
 
+def _license_file_ids(item) -> list[int]:
+    ids: list[int] = []
+    raw = getattr(item, "file_ids_json", None)
+    if isinstance(raw, (list, tuple)):
+        for value in raw:
+            try:
+                file_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if file_id and file_id not in ids:
+                ids.append(file_id)
+    else:
+        legacy_id = getattr(item, "file_id", None)
+        if legacy_id and int(legacy_id) not in ids:
+            ids.insert(0, int(legacy_id))
+    if not ids and getattr(item, "file_id", None):
+        ids.append(int(item.file_id))
+    return ids
+
+
+def _license_rows(db, rows) -> list[dict]:
+    file_map = _files(db, (fid for row in rows for fid in _license_file_ids(row)))
+    result = []
+    for row in rows:
+        ids = _license_file_ids(row)
+        files = [file_map[fid] for fid in ids if fid in file_map]
+        result.append({**to_dict(row), "file": files[0] if files else {}, "files": files})
+    return result
+
+
 def _sensitive(ctx: Scope) -> bool:
     return ctx.is_super or ctx.has_perm("vendor:sensitive")
 
@@ -128,10 +158,7 @@ def get_vendor(vendor_id: int, db: DbSession, ctx: Scope) -> dict:
         _bank_row(row, sensitive) for row in vendor_service.list_banks(db, ctx, vendor_id)
     ]
     licenses = vendor_service.list_licenses(db, ctx, vendor_id)
-    file_map = _files(db, (row.file_id for row in licenses if row.file_id))
-    data["licenses"] = [
-        {**to_dict(row), "file": file_map.get(row.file_id or 0, {})} for row in licenses
-    ]
+    data["licenses"] = _license_rows(db, licenses)
     data["projects"] = [
         {**to_dict(row), "project_name": _projects(db, [row.project_id]).get(row.project_id, "")}
         for row in contract_service.list_vendor_projects(db, ctx, vendor_id)
@@ -151,6 +178,35 @@ def get_vendor(vendor_id: int, db: DbSession, ctx: Scope) -> dict:
         to_dict(row) for row in evaluation_service.list_evaluations(db, ctx, vendor_id)[:10]
     ]
     return ok(data)
+
+
+@router.get("/{vendor_id}/contracts", summary="供应商合同列表（兼容转发合同中心）", dependencies=[VIEW])
+def list_vendor_contracts(
+    vendor_id: int,
+    db: DbSession,
+    ctx: Scope,
+    params: PageParams = Depends(),
+    category: str | None = None,
+    status: str | None = None,
+    keyword: str | None = None,
+) -> dict:
+    vendor_service.get_vendor(db, ctx, vendor_id)
+    result = contract_service.list_contracts(
+        db, ctx, params, vendor_id=vendor_id, category=category, status=status, keyword=keyword
+    )
+    project_names = _projects(db, (item.project_id for item in result["items"] if item.project_id))
+    items = [
+        {**to_dict(item), "project_name": project_names.get(item.project_id or 0, "")}
+        for item in result["items"]
+    ]
+    return ok(
+        {
+            "items": items,
+            "total": result["total"],
+            "page": result["page"],
+            "page_size": result["page_size"],
+        }
+    )
 
 
 @router.put("/{vendor_id}", summary="更新供应商", dependencies=[MANAGE])
@@ -222,15 +278,14 @@ def list_licenses(
     vendor_id: int, db: DbSession, ctx: Scope, limit: int = Query(200, ge=1, le=500)
 ) -> dict:
     rows = vendor_service.list_licenses(db, ctx, vendor_id, limit=limit)
-    file_map = _files(db, (row.file_id for row in rows if row.file_id))
-    return ok([{**to_dict(row), "file": file_map.get(row.file_id or 0, {})} for row in rows])
+    return ok(_license_rows(db, rows))
 
 
 @router.post("/{vendor_id}/licenses", summary="新增资质", dependencies=[MANAGE])
 def add_license(vendor_id: int, payload: LicenseIn, db: DbSession, user: CurrentUser, ctx: Scope) -> dict:
     vendor = vendor_service.get_vendor(db, ctx, vendor_id)
     item = vendor_service.add_license(db, user, vendor, payload.model_dump(exclude_unset=True))
-    return ok(to_dict(item), "资质已添加")
+    return ok(_license_rows(db, [item])[0], "资质已添加")
 
 
 # ------------------------------------------------------------------ 项目关联

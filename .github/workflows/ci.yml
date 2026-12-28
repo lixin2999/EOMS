@@ -159,8 +159,8 @@ jobs:
           alembic current
           alembic check
 
-      - name: Seed and generate report snapshots on PostgreSQL
-        run: python -m scripts.seed
+      - name: Test fixtures and report snapshots on PostgreSQL
+        run: python -m tests.support.seed_fixtures
 
   # ---------------------------------------------------------------------------
   # 5. 镜像构建 + 容器冒烟（API 连 PostgreSQL / Redis，校验健康检查与接口）

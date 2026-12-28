@@ -60,11 +60,12 @@ def write_audit(
     before: dict[str, Any] | None = None,
     after: dict[str, Any] | None = None,
     company_id: int | None = None,
+    username: str | None = None,
 ) -> AuditLog:
     log = AuditLog(
         company_id=company_id or (user.company_id if user else None),
         user_id=user.id if user else user_id_var.get(),
-        username=user.username if user else (username_var.get() or None),
+        username=user.username if user else (username or username_var.get() or None),
         action=action,
         target_type=target_type,
         target_id=str(target_id) if target_id is not None else None,

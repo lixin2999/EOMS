@@ -203,11 +203,18 @@ def _add_record(
 def _condition_ok(condition: dict[str, Any] | None, context: dict[str, Any]) -> bool:
     if not condition:
         return True
+    if "any" in condition:
+        branches = condition.get("any") or []
+        if isinstance(branches, list) and branches and not any(
+            _condition_ok(branch, context) for branch in branches
+        ):
+            return False
     amount = Decimal(str(context.get("amount") or 0))
     days = Decimal(str(context.get("days") or 0))
     secret = str(context.get("secret_level") or "INTERNAL")
     category = str(context.get("category") or "")
     biz_kind = str(context.get("type") or "")
+    flags = {str(item).upper() for item in (context.get("flags") or [])}
 
     if "min_amount" in condition and amount < Decimal(str(condition["min_amount"])):
         return False
@@ -218,6 +225,8 @@ def _condition_ok(condition: dict[str, Any] | None, context: dict[str, Any]) -> 
     if "secret_levels" in condition and secret not in set(condition["secret_levels"]):
         return False
     if "categories" in condition and category not in set(condition["categories"]):
+        return False
+    if "flags" in condition and not (flags & {str(item).upper() for item in condition["flags"]}):
         return False
     return "types" not in condition or biz_kind in set(condition["types"])
 
@@ -300,6 +309,11 @@ def _resolve_assignees(
                     ]
     elif kind == "CREATOR" and initiator:
         users = [initiator]
+    elif kind == "CONTEXT_USER":
+        raw = (instance.context_json or {}).get(str(spec.get("value") or ""))
+        user = db.get(User, int(raw)) if raw else None
+        if user and user.company_id == company_id and user.status == "ACTIVE":
+            users = [user]
     return _dedupe_users(users)
 
 

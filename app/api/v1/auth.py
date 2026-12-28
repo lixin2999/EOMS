@@ -108,6 +108,7 @@ def logout(
 ) -> dict:
     token_payload = getattr(request.state, "token_payload", {})
     auth_service.logout(
+        db,
         user,
         getattr(request.state, "jti", ""),
         int(token_payload.get("exp", 0)),

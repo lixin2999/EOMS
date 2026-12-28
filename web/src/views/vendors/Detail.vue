@@ -174,9 +174,20 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="扫描件" min-width="160">
+            <el-table-column label="扫描件" min-width="200">
               <template #default="{ row }">
-                <el-link v-if="row.file?.id" type="primary" :underline="false" @click="downloadFile(row.file)">{{ row.file.name }}</el-link>
+                <div v-if="(row.files || []).length" class="tag-row" style="gap: 6px; flex-wrap: wrap">
+                  <el-link
+                    v-for="file in row.files"
+                    :key="file.id"
+                    type="primary"
+                    :underline="false"
+                    @click="downloadFile(file)"
+                  >{{ file.name }}</el-link>
+                </div>
+                <el-link v-else-if="row.file?.id" type="primary" :underline="false" @click="downloadFile(row.file)">
+                  {{ row.file.name }}
+                </el-link>
                 <span v-else class="muted">未上传</span>
               </template>
             </el-table-column>
@@ -409,7 +420,16 @@
             <el-form-item label="有效期止"><el-date-picker v-model="licenseForm.valid_to" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="扫描件"><file-upload v-model="licenseForm.file_id" biz-type="VENDOR" :biz-id="vendorId" /></el-form-item>
+        <el-form-item label="扫描件">
+          <file-upload
+            v-model="licenseForm.file_ids"
+            multiple
+            biz-type="VENDOR"
+            :biz-id="vendorId"
+            label="上传附件"
+            placeholder="支持任意类型文件，可一次选择多个"
+          />
+        </el-form-item>
       </el-form>
       <template #footer>
         <div class="dialog-footer">
@@ -716,7 +736,7 @@ const licenseVisible = ref(false)
 const licenseForm = ref({})
 
 function openLicense() {
-  licenseForm.value = { name: '', no: '', file_id: null, valid_from: '', valid_to: '' }
+  licenseForm.value = { name: '', no: '', file_ids: [], valid_from: '', valid_to: '' }
   licenseVisible.value = true
 }
 
@@ -727,7 +747,12 @@ async function saveLicense() {
   }
   saving.value = true
   try {
-    await vendorApi.addLicense(vendorId.value, licenseForm.value)
+    const fileIds = Array.isArray(licenseForm.value.file_ids) ? licenseForm.value.file_ids : []
+    await vendorApi.addLicense(vendorId.value, {
+      ...licenseForm.value,
+      file_id: fileIds[0] || null,
+      file_ids: fileIds
+    })
     ElMessage.success('资质已添加')
     licenseVisible.value = false
     await loadVendor()

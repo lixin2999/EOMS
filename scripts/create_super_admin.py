@@ -35,8 +35,14 @@ from app.db.session import SessionLocal, session_scope
 from app.models.enums import UserStatus
 from app.models.iam import AuditLog, Company, Dept, Permission, Role, RolePermission, User
 from app.services.iam.audit import snapshot, write_audit
+from app.services.iam.bootstrap import (
+    APIS,
+    MENUS,
+    ROLE_PERMISSIONS,
+    ROLE_SPECS,
+    seed_permissions,
+)
 from app.utils.datetime import now
-from scripts import seed
 
 _COMPANY_CODE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 _USERNAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -105,7 +111,7 @@ def _ensure_builtin_roles(db: Session, permissions: dict[str, Permission]) -> di
     """补齐内置角色及缺失授权，不删除已有授权。"""
     existing = {role.code: role for role in db.execute(select(Role)).scalars().all()}
     roles: dict[str, Role] = {}
-    for code, name, scope, remark in seed.ROLE_SPECS:
+    for code, name, scope, remark in ROLE_SPECS:
         role = existing.get(code)
         if role is None:
             role = Role(
@@ -128,12 +134,12 @@ def _ensure_builtin_roles(db: Session, permissions: dict[str, Permission]) -> di
     if admin.status != "ACTIVE":
         raise BusinessRuleError("内置 ADMIN 角色已停用，请先检查并恢复该角色")
 
-    all_codes = [*[item[0] for item in seed.MENUS], *[item[0] for item in seed.APIS]]
+    all_codes = [*[item[0] for item in MENUS], *[item[0] for item in APIS]]
     for code, role in roles.items():
         assigned = set(
             db.execute(select(RolePermission.permission_id).where(RolePermission.role_id == role.id)).scalars()
         )
-        permission_codes = all_codes if code == "ADMIN" else seed.ROLE_PERMISSIONS.get(code, [])
+        permission_codes = all_codes if code == "ADMIN" else ROLE_PERMISSIONS.get(code, [])
         for permission_code in permission_codes:
             permission = permissions.get(permission_code)
             if permission is not None and permission.id not in assigned:
@@ -216,7 +222,7 @@ def ensure_super_admin(
             raise BusinessRuleError("新建账号或重置密码时必须提供密码")
         _validate_password(password, username)
 
-    permissions = seed.seed_permissions(db)
+    permissions = seed_permissions(db)
     roles = _ensure_builtin_roles(db, permissions)
     company, department, company_created, department_created = _ensure_company_and_department(
         db,

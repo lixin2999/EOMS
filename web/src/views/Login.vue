@@ -103,14 +103,6 @@
             登 录
           </el-button>
         </el-form>
-
-        <div v-if="isDev" class="login-tip">
-          演示账号：<span class="mono">admin</span>（管理员，首次登录需改密）、
-          <span class="mono">director</span> / <span class="mono">manager</span> / <span class="mono">leader</span> /
-          <span class="mono">pm</span> / <span class="mono">finance</span> / <span class="mono">purchase</span> /
-          <span class="mono">employee</span> / <span class="mono">auditor</span>，统一密码
-          <span class="mono">Eoms@2026</span>。
-        </div>
       </div>
     </section>
   </div>
@@ -129,7 +121,6 @@ const route = useRoute()
 const auth = useAuthStore()
 const formRef = ref()
 const captcha = reactive({ id: '', image: '' })
-const isDev = import.meta.env.DEV
 const form = reactive({ username: '', password: '', captcha_code: '' })
 
 const rules = {

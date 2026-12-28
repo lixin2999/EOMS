@@ -13,6 +13,7 @@ from app.models.finance import CostRecord, Receipt
 from app.models.iam import User
 from app.models.platform import Customer
 from app.services.common import company_code
+from app.services.cost import receivable
 from app.services.cost.ledger import record_cost, reverse_cost
 from app.services.iam.audit import snapshot, write_audit
 from app.services.project.project import get_project
@@ -35,12 +36,18 @@ def list_receipts(
     params: PageParams,
     *,
     project_id: int | None = None,
+    customer_id: int | None = None,
+    contract_id: int | None = None,
     date_from=None,
     date_to=None,
 ) -> dict:
     stmt = _base_query(ctx)
     if project_id:
         stmt = stmt.where(Receipt.project_id == project_id)
+    if customer_id:
+        stmt = stmt.where(Receipt.customer_id == customer_id)
+    if contract_id:
+        stmt = stmt.where(Receipt.contract_id == contract_id)
     if date_from:
         stmt = stmt.where(Receipt.receipt_date >= date_from)
     if date_to:
@@ -102,6 +109,7 @@ def create_receipt(db: Session, user: User, ctx: ScopeContext, payload: dict[str
         source_no=item.no,
         cash_date=receipt_date,
     )
+    receivable.apply_receipt(db, item, user, receivable_id=payload.get("receivable_id"))
     write_audit(
         db, user=user, action="CREATE_RECEIPT", target_type="RECEIPT", target_id=item.id, after=snapshot(item)
     )
@@ -121,6 +129,7 @@ def cancel_receipt(db: Session, user: User, ctx: ScopeContext, receipt_id: int) 
     ).scalars()
     for record in records:
         reverse_cost(db, record.id, user, "收款作废冲销")
+    receivable.reverse_receipt(db, item)
     item.status = ReceiptStatus.CANCELED.value
     db.flush()
     write_audit(db, user=user, action="CANCEL_RECEIPT", target_type="RECEIPT", target_id=item.id)

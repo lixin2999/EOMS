@@ -1,7 +1,6 @@
-"""演示数据初始化脚本（幂等：默认检测到已有公司则跳过）。
+"""测试基座数据构造（仅在自动化测试临时库中使用，不包含任何演示脚本或生产入口）。
 
-用法：
-    .venv\\Scripts\\python.exe scripts\\seed.py --reset
+测试会先重置临时 SQLite，再写入固定回归数据。
 """
 
 # ruff: noqa: E402
@@ -9,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -17,7 +17,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -27,6 +27,23 @@ from app.core.security import encrypt_text, hash_password
 from app.db.base import Base
 from app.db.session import SessionLocal, engine
 from app.models.approval import Document, Expense, ExpenseItem, Leave, LeaveBalance
+from app.models.contract import (
+    ContractChange,
+    ContractParty,
+    ContractPaymentPlan,
+    ContractProject,
+    ContractTodo,
+)
+from app.models.customer import (
+    CustomerComplaint,
+    CustomerContact,
+    CustomerCredit,
+    CustomerFollow,
+    CustomerHandover,
+    CustomerLead,
+    CustomerOpportunity,
+    CustomerSatisfaction,
+)
 from app.models.finance import Account, Budget, Payment, Period, Receipt, RevenueConfirm
 from app.models.iam import Company, Dept, Permission, Role, RolePermission, SysConfig, SysDict, User
 from app.models.platform import Customer, Notification, Sequence
@@ -52,13 +69,17 @@ from app.models.vendor import (
     VendorProject,
 )
 from app.models.workflow import WorkflowDefinition, WorkflowInstance, WorkflowRecord, WorkflowTask
+from app.services.cost import payable as payable_service
+from app.services.cost import receivable as receivable_service
 from app.services.cost.ledger import record_cost
+from app.services.customer import crm as crm_service
 from app.services.report.pnl import generate_project_pnl
 from app.services.report.service import generate_company_snapshots
 from app.utils.datetime import now, today
 from app.workflow.definitions import DEFAULT_DEFINITIONS
 
 DEMO_PASSWORD = "Eoms@2026"
+DEMO_COMPANY_NAME = "示例建设科技有限公司"
 
 MENUS: list[tuple[str, str, str | None, str | None, str | None, str | None, int]] = [
     ("dashboard", "工作台", None, "/dashboard", "dashboard/index", "Odometer", 1),
@@ -69,6 +90,7 @@ MENUS: list[tuple[str, str, str | None, str | None, str | None, str | None, int]
     ("workflow:task", "我的待办", "menu:approval", "/approvals/tasks", "approvals/Tasks", "List", 14),
     ("workflow:instance", "流程实例", "menu:approval", "/approvals/instances", "approvals/Instances", "Connection", 15),
     ("project:view", "项目管理", None, "/projects", "projects/Index", "Folder", 20),
+    ("customer:view", "客户管理", None, "/customers", "customers/Index", "UserFilled", 25),
     ("vendor:view", "供应商管理", None, "/vendors", "vendors/Index", "OfficeBuilding", 30),
     ("contract:view", "合同管理", None, "/contracts", "contracts/Index", "Tickets", 40),
     ("menu:finance", "财务管理", None, None, None, "Coin", 50),
@@ -107,6 +129,17 @@ APIS: list[tuple[str, str]] = [
     ("file:view", "文件查看"),
     ("file:upload", "文件上传"),
     ("file:delete", "文件删除"),
+    ("customer:create", "新建客户"),
+    ("customer:manage", "客户维护"),
+    ("customer:contact:view_plain", "查看联系人明文"),
+    ("customer:blacklist", "客户拉黑"),
+    ("customer:export", "客户导出"),
+    ("contract:create", "新建合同"),
+    ("contract:seal", "合同用印"),
+    ("contract:change", "合同变更"),
+    ("contract:export", "合同导出"),
+    ("finance:receivable:manage", "应收管理"),
+    ("finance:payable:manage", "应付管理"),
 ]
 
 ROLE_SPECS: list[tuple[str, str, str, str]] = [
@@ -119,6 +152,11 @@ ROLE_SPECS: list[tuple[str, str, str, str]] = [
     ("PURCHASE", "采购专员", "COMPANY", "采购：供应商与合同"),
     ("AUDITOR", "审计员", "COMPANY", "审计：全公司只读"),
     ("EMPLOYEE", "发起人（员工）", "SELF", "员工：仅本人数据"),
+    ("SALES", "客户经理/销售", "SELF", "销售：本人客户与商机"),
+    ("SALES_MANAGER", "销售主管", "DEPT_TREE", "销售主管：本部门及下级客户"),
+    ("CONTRACT_ADMIN", "合同管理员", "COMPANY", "合同管理员：合同全生命周期管理"),
+    ("AR_ACCOUNTANT", "应收会计", "COMPANY", "应收会计：应收与收款核销"),
+    ("AP_ACCOUNTANT", "应付会计", "COMPANY", "应付会计：应付与付款核销"),
 ]
 
 APPROVAL_ITEMS = ["approval:expense", "approval:leave", "approval:document"]
@@ -160,6 +198,18 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "finance:view",
         "report:export",
         "report:snapshot",
+        "customer:view",
+        "customer:create",
+        "customer:manage",
+        "customer:contact:view_plain",
+        "customer:blacklist",
+        "customer:export",
+        "contract:create",
+        "contract:seal",
+        "contract:change",
+        "contract:export",
+        "finance:receivable:manage",
+        "finance:payable:manage",
     ],
     "MANAGER": [
         "dashboard",
@@ -185,6 +235,16 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "report:export",
         "file:view",
         "file:upload",
+        "customer:view",
+        "customer:create",
+        "customer:manage",
+        "customer:export",
+        "contract:create",
+        "contract:seal",
+        "contract:change",
+        "contract:export",
+        "finance:receivable:manage",
+        "finance:payable:manage",
     ],
     "DEPT_LEADER": [
         "dashboard",
@@ -202,6 +262,11 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "report:view",
         "file:view",
         "file:upload",
+        "customer:view",
+        "customer:create",
+        "customer:manage",
+        "contract:create",
+        "contract:export",
     ],
     "FINANCE": [
         "dashboard",
@@ -219,6 +284,11 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "report:snapshot",
         "system:audit",
         *FILE_ALL,
+        "customer:view",
+        "customer:export",
+        "contract:export",
+        "finance:receivable:manage",
+        "finance:payable:manage",
     ],
     "PM": [
         "dashboard",
@@ -245,6 +315,8 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "report:view",
         "report:export",
         *FILE_ALL,
+        "customer:view",
+        "contract:create",
     ],
     "PURCHASE": [
         "dashboard",
@@ -264,6 +336,9 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "report:view",
         "file:view",
         "file:upload",
+        "contract:create",
+        "contract:change",
+        "contract:export",
     ],
     "AUDITOR": [
         "dashboard",
@@ -278,6 +353,8 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "report:export",
         "system:audit",
         "file:view",
+        "customer:view",
+        "contract:export",
     ],
     "EMPLOYEE": [
         "dashboard",
@@ -285,6 +362,94 @@ ROLE_PERMISSIONS: dict[str, list[str]] = {
         "approval:leave",
         "approval:document",
         "workflow:task",
+        "file:view",
+        "file:upload",
+    ],
+    "SALES": [
+        "dashboard",
+        "menu:approval",
+        "approval:expense",
+        "approval:leave",
+        "approval:document",
+        "workflow:task",
+        "workflow:instance",
+        "customer:view",
+        "customer:create",
+        "customer:manage",
+        "customer:contact:view_plain",
+        "contract:view",
+        "contract:create",
+        "project:view",
+        "report:view",
+        "file:view",
+        "file:upload",
+    ],
+    "SALES_MANAGER": [
+        "dashboard",
+        "menu:approval",
+        "approval:expense",
+        "approval:leave",
+        "approval:document",
+        "workflow:task",
+        "workflow:instance",
+        "customer:view",
+        "customer:create",
+        "customer:manage",
+        "customer:contact:view_plain",
+        "customer:blacklist",
+        "customer:export",
+        "contract:view",
+        "contract:create",
+        "contract:export",
+        "project:view",
+        "report:view",
+        "report:export",
+        "file:view",
+        "file:upload",
+    ],
+    "CONTRACT_ADMIN": [
+        "dashboard",
+        "menu:approval",
+        "approval:document",
+        "workflow:task",
+        "workflow:instance",
+        "customer:view",
+        "vendor:view",
+        "project:view",
+        "contract:view",
+        "contract:create",
+        "contract:manage",
+        "contract:seal",
+        "contract:change",
+        "contract:export",
+        "report:view",
+        "file:view",
+        "file:upload",
+        "file:delete",
+    ],
+    "AR_ACCOUNTANT": [
+        "dashboard",
+        "menu:finance",
+        "finance:view",
+        "finance:receipt",
+        "finance:revenue",
+        "finance:receivable:manage",
+        "customer:view",
+        "contract:view",
+        "report:view",
+        "file:view",
+        "file:upload",
+    ],
+    "AP_ACCOUNTANT": [
+        "dashboard",
+        "menu:finance",
+        "finance:view",
+        "finance:payment",
+        "finance:cost",
+        "finance:payable:manage",
+        "vendor:view",
+        "contract:view",
+        "report:view",
         "file:view",
         "file:upload",
     ],
@@ -310,22 +475,32 @@ def ensure_database() -> None:
     Base.metadata.create_all(bind=engine)
 
 
-def sync_sequences(db: Session, company_code: str) -> None:
-    """把演示数据里硬编码的业务编号回填到序列表，避免新建业务单据时重号。"""
-    from sqlalchemy import func
-
-    year = today().year
-    prefix = f"PRJ-{year}-{company_code.upper()}-"
-    max_no = db.execute(select(func.max(Project.no)).where(Project.no.like(f"{prefix}%"))).scalar()
-    if not max_no:
-        return
-    name = f"PRJ:{year}:{company_code.upper()}"
-    current = int(str(max_no).rsplit("-", 1)[-1])
+def _sync_sequence(db: Session, name: str, current: int) -> None:
     row = db.execute(select(Sequence).where(Sequence.name == name)).scalar_one_or_none()
     if row is None:
         db.add(Sequence(name=name, current=current))
     elif int(row.current) < current:
         row.current = current
+
+
+def sync_sequences(db: Session, company_code: str) -> None:
+    """把演示数据里硬编码的业务编号回填到序列表，避免新建业务单据时重号。"""
+    from sqlalchemy import func
+
+    year = today().year
+    code_upper = company_code.upper()
+    prefix = f"PRJ-{year}-{code_upper}-"
+    max_no = db.execute(select(func.max(Project.no)).where(Project.no.like(f"{prefix}%"))).scalar()
+    if max_no:
+        _sync_sequence(db, f"PRJ:{year}:{code_upper}", int(str(max_no).rsplit("-", 1)[-1]))
+    # 合同中心编号：next_no(db, f"HT-{year}-{公司码}-{类别码}") 未传 period/company_code，序列名即该前缀
+    for category_code in ("XS", "CG", "KJ", "ZL", "LW", "QT"):
+        contract_prefix = f"HT-{year}-{code_upper}-{category_code}"
+        max_contract = db.execute(
+            select(func.max(Contract.no)).where(Contract.no.like(f"{contract_prefix}-%"))
+        ).scalar()
+        if max_contract:
+            _sync_sequence(db, contract_prefix, int(str(max_contract).rsplit("-", 1)[-1]))
     db.flush()
 
 
@@ -396,8 +571,8 @@ def seed_roles(db: Session, perms: dict[str, Permission]) -> dict[str, Role]:
 
 def seed_company_users(db: Session, roles: dict[str, Role]) -> tuple[Company, dict[str, Dept], dict[str, User]]:
     company = Company(
-        name="示例建设科技有限公司",
-        code="DEMO",
+        name=DEMO_COMPANY_NAME,
+        code="TEST",
         tax_no="91310000MA1FL8X24P",
         address="上海市浦东新区世纪大道 1000 号",
         contact="021-68888888",
@@ -438,6 +613,11 @@ def seed_company_users(db: Session, roles: dict[str, Role]) -> tuple[Company, di
         ("purchase", "孙采购", "PUR", "PURCHASE", "采购专员"),
         ("employee", "周员工", "TECH", "EMPLOYEE", "实施工程师"),
         ("auditor", "吴审计", "GEN", "AUDITOR", "内审专员"),
+        ("sales", "钱销售", "MKT", "SALES", "客户经理"),
+        ("sales_mgr", "郑销售主管", "MKT", "SALES_MANAGER", "销售主管"),
+        ("contract", "冯合同", "GEN", "CONTRACT_ADMIN", "合同管理员"),
+        ("ar", "沈应收", "FIN", "AR_ACCOUNTANT", "应收会计"),
+        ("ap", "韩应付", "FIN", "AP_ACCOUNTANT", "应付会计"),
     ]
     users: dict[str, User] = {}
     for username, real_name, dept_code, role_code, position in user_specs:
@@ -467,7 +647,7 @@ def seed_company_users(db: Session, roles: dict[str, Role]) -> tuple[Company, di
     depts["PMO"].leader_user_id = users["manager"].id
     depts["PUR"].leader_user_id = users["purchase"].id
     depts["TECH"].leader_user_id = users["leader"].id
-    depts["MKT"].leader_user_id = users["manager"].id
+    depts["MKT"].leader_user_id = users["sales_mgr"].id
     db.flush()
     return company, depts, users
 
@@ -525,29 +705,483 @@ def seed_accounts(db: Session, company_id: int) -> None:
     db.flush()
 
 
-def seed_customers(db: Session, company_id: int, creator_id: int) -> dict[str, Customer]:
+def seed_customers(db: Session, company_id: int, users: dict[str, User]) -> dict[str, Customer]:
     specs = [
-        ("C001", "华东建设集团有限公司", "刘总", "13900001111"),
-        ("C002", "星海数据科技有限公司", "何总", "13900002222"),
-        ("C003", "城投发展有限公司", "徐总", "13900002223"),
+        (
+            "C001",
+            "华东建设集团有限公司",
+            "华东建设",
+            "刘总",
+            "13900001111",
+            "A",
+            "建筑工程",
+            "LARGE",
+            "91310000MA1C001A01",
+            "manager",
+            "5000000",
+            30,
+            "老客户转介绍",
+            5,
+            "ACTIVE",
+            "长期战略合作伙伴，聚焦园区与基础设施建设。",
+        ),
+        (
+            "C002",
+            "星海数据科技有限公司",
+            "星海数据",
+            "何总",
+            "13900002222",
+            "B",
+            "信息技术",
+            "MEDIUM",
+            "91310000MA1C002B02",
+            "sales_mgr",
+            "2000000",
+            60,
+            "行业峰会",
+            2,
+            "ACTIVE",
+            "城市数据中台与数字化服务客户。",
+        ),
+        (
+            "C003",
+            "城投发展有限公司",
+            "城投发展",
+            "徐总",
+            "13900002223",
+            "B",
+            "城市投资",
+            "LARGE",
+            "91310000MA1C003C03",
+            "sales",
+            "1000000",
+            15,
+            "招投标",
+            8,
+            "ACTIVE",
+            "地方城投平台，运维服务年度合作客户。",
+        ),
+        (
+            "C004",
+            "远洋智慧物流有限公司",
+            "远洋物流",
+            "赵经理",
+            "13900004444",
+            "C",
+            "智慧物流",
+            "MEDIUM",
+            "91310000MA1C004D04",
+            "sales",
+            "500000",
+            45,
+            "行业展会",
+            1,
+            "LEAD",
+            "智慧物流园区潜在客户，处于商机培育阶段。",
+        ),
     ]
     result: dict[str, Customer] = {}
-    for code, name, contact, phone in specs:
+    for (
+        code,
+        name,
+        short_name,
+        contact,
+        phone,
+        level,
+        industry,
+        scale,
+        tax_no,
+        owner_name,
+        credit_limit,
+        term_days,
+        source,
+        follow_days_ago,
+        status,
+        intro,
+    ) in specs:
+        owner = users[owner_name]
         item = Customer(
             company_id=company_id,
             code=code,
             name=name,
+            short_name=short_name,
+            type="ENTERPRISE",
+            industry=industry,
+            scale=scale,
+            tax_no=tax_no,
+            reg_address="上海市浦东新区",
+            source=source,
+            level=level,
+            status=status,
+            owner_user_id=owner.id,
+            dept_id=owner.dept_id,
+            credit_limit=Decimal(credit_limit),
+            payment_term_days=term_days,
+            intro=intro,
             contact=contact,
             phone_enc=encrypt_text(phone),
+            phone_hash=hashlib.sha256(phone.encode("utf-8")).hexdigest(),
             email=f"{code.lower()}@customer.cn",
             address="上海市",
-            status="ACTIVE",
-            creator_id=creator_id,
+            last_follow_at=now() - timedelta(days=follow_days_ago),
+            creator_id=users["manager"].id,
         )
         db.add(item)
         db.flush()
+        db.add(
+            CustomerCredit(
+                company_id=company_id,
+                customer_id=item.id,
+                credit_limit=Decimal(credit_limit),
+                used_amount=Decimal("0.00"),
+                overdue_amount=Decimal("0.00"),
+                overdue_days=0,
+                risk_level="LOW",
+                updated_by=users["finance"].id,
+            )
+        )
         result[code] = item
+    db.flush()
     return result
+
+
+def seed_customer_crm(
+    db: Session,
+    company_id: int,
+    users: dict[str, User],
+    customers: dict[str, Customer],
+    projects: dict[str, Project],
+) -> None:
+    contact_specs = {
+        "C001": [
+            ("刘总", "总经理", "13900001111", "liu@hdjs.cn", True),
+            ("王工", "项目经理", "13900001112", "wang@hdjs.cn", False),
+        ],
+        "C002": [
+            ("何总", "技术总监", "13900002222", "he@xhdata.cn", True),
+            ("陈经理", "采购经理", "13900002224", "chen@xhdata.cn", False),
+        ],
+        "C003": [
+            ("徐总", "副总经理", "13900002223", "xu@ctfz.cn", True),
+            ("林主管", "财务主管", "13900002225", "lin@ctfz.cn", False),
+        ],
+        "C004": [("赵经理", "物流总监", "13900004444", "zhao@yywl.cn", True)],
+    }
+    contacts: dict[str, list[CustomerContact]] = {}
+    for code, rows in contact_specs.items():
+        customer = customers[code]
+        contacts[code] = []
+        for name, title, phone, email, is_primary in rows:
+            contact = CustomerContact(
+                company_id=company_id,
+                customer_id=customer.id,
+                name=name,
+                title=title,
+                phone_enc=encrypt_text(phone),
+                email_enc=encrypt_text(email),
+                wechat=phone,
+                is_primary=is_primary,
+                status="ACTIVE",
+            )
+            db.add(contact)
+            db.flush()
+            contacts[code].append(contact)
+
+    tag_map = {
+        "C001": ["战略客户", "重点跟进"],
+        "C002": ["重点客户", "技术合作"],
+        "C003": ["政府平台", "账期关注"],
+        "C004": ["展会线索", "待转化"],
+    }
+    for code, names in tag_map.items():
+        crm_service.set_tags(db, customers[code], names)
+
+    follow_specs = [
+        ("C001", "manager", "VISIT", "现场拜访，沟通智慧园区一期验收进度与二期需求。", 3, 5),
+        ("C001", "manager", "PHONE", "回访客户财务，确认进度款开票安排。", 12, None),
+        ("C002", "sales_mgr", "MEETING", "技术方案交流，确认数据中台二期交付范围。", 5, 7),
+        ("C002", "sales_mgr", "WECHAT", "日常沟通项目联调进展。", 2, None),
+        ("C003", "sales", "PHONE", "沟通年度运维服务续约与回款计划。", 8, -1),
+        ("C003", "sales", "VISIT", "拜访客户财务部，确认逾期应收处理方案。", 20, None),
+        ("C004", "sales", "PHONE", "首次电话沟通，了解智慧物流园区需求。", 1, 3),
+        ("C004", "sales", "EMAIL", "发送公司解决方案介绍资料。", 4, None),
+    ]
+    for code, username, way, content, days_ago, next_days in follow_specs:
+        customer = customers[code]
+        follow_at = now() - timedelta(days=days_ago, hours=2)
+        next_follow_at = (now() + timedelta(days=next_days)) if next_days is not None else None
+        db.add(
+            CustomerFollow(
+                company_id=company_id,
+                customer_id=customer.id,
+                contact_id=contacts[code][0].id,
+                way=way,
+                content=content,
+                follow_at=follow_at,
+                next_follow_at=next_follow_at,
+                owner_user_id=users[username].id,
+                attachments=[],
+            )
+        )
+        if customer.last_follow_at is None or customer.last_follow_at < follow_at:
+            customer.last_follow_at = follow_at
+    db.flush()
+
+    lead_specs = [
+        ("远洋智慧物流园区项目线索", "C004", "sales", "展会", "QUALIFIED", "1800000", 60, None),
+        ("华东建设智慧园区二期线索", "C001", "sales_mgr", "老客户转介绍", "OPPORTUNITY", "3500000", 90, None),
+        ("城投运维年度续约线索", "C003", "sales", "客户主动咨询", "WON", "1200000", 10, None),
+        ("某产业园区数字化线索", None, "sales", "官网表单", "NEW", "600000", 180, None),
+        ("星海数据咨询业务线索", "C002", "sales_mgr", "客户主动咨询", "LOST", "800000", -30, "客户预算削减，项目暂缓"),
+    ]
+    leads: dict[str, CustomerLead] = {}
+    for name, customer_code, username, source, stage, amount, expect_days, lost_reason in lead_specs:
+        owner = users[username]
+        lead = CustomerLead(
+            company_id=company_id,
+            dept_id=owner.dept_id,
+            name=name,
+            customer_id=customers[customer_code].id if customer_code else None,
+            source=source,
+            owner_user_id=owner.id,
+            stage=stage,
+            amount_est=Decimal(amount),
+            expect_date=today() + timedelta(days=expect_days),
+            lost_reason=lost_reason,
+            creator_id=owner.id,
+        )
+        db.add(lead)
+        db.flush()
+        leads[name] = lead
+
+    opp_specs = [
+        (
+            "远洋智慧物流园区一期",
+            "C004",
+            "sales",
+            "QUALIFIED",
+            "1800000",
+            30,
+            "某集成商",
+            None,
+            60,
+            None,
+            "远洋智慧物流园区项目线索",
+        ),
+        (
+            "华东建设智慧园区二期",
+            "C001",
+            "manager",
+            "OPPORTUNITY",
+            "3500000",
+            50,
+            "本地总包",
+            None,
+            90,
+            None,
+            None,
+        ),
+        (
+            "城投运维年度续约",
+            "C003",
+            "sales",
+            "WON",
+            "1200000",
+            100,
+            None,
+            "0003",
+            10,
+            None,
+            "城投运维年度续约线索",
+        ),
+        (
+            "星海数据中台二期扩展",
+            "C002",
+            "sales_mgr",
+            "QUOTED",
+            "2600000",
+            70,
+            "原厂方案",
+            None,
+            30,
+            None,
+            None,
+        ),
+        (
+            "星海数据咨询规划",
+            "C002",
+            "sales_mgr",
+            "LOST",
+            "800000",
+            0,
+            "其他咨询机构",
+            None,
+            -20,
+            "客户预算削减",
+            None,
+        ),
+        (
+            "某制造企业数字工厂",
+            None,
+            "sales",
+            "NEW",
+            "600000",
+            10,
+            None,
+            None,
+            180,
+            None,
+            "某产业园区数字化线索",
+        ),
+    ]
+    for (
+        name,
+        customer_code,
+        username,
+        stage,
+        amount,
+        win_rate,
+        competitor,
+        project_key,
+        expect_days,
+        lost_reason,
+        lead_name,
+    ) in opp_specs:
+        owner = users[username]
+        db.add(
+            CustomerOpportunity(
+                company_id=company_id,
+                dept_id=owner.dept_id,
+                lead_id=leads[lead_name].id if lead_name else None,
+                customer_id=customers[customer_code].id if customer_code else None,
+                name=name,
+                amount_est=Decimal(amount),
+                win_rate=win_rate,
+                stage=stage,
+                competitor=competitor,
+                project_id=projects[project_key].id if project_key else None,
+                lost_reason=lost_reason,
+                owner_user_id=owner.id,
+                expect_date=today() + timedelta(days=expect_days),
+                creator_id=owner.id,
+            )
+        )
+
+    handover_specs = [
+        ("C001", "sales_mgr", "manager", "项目进入交付阶段，客户经营交由部门经理统筹。", "2026-01-10"),
+        ("C002", "pm", "sales_mgr", "项目交付进入稳定期，客户经营移交销售主管。", "2026-09-01"),
+        ("C003", "manager", "sales", "按区域分工调整客户归属，由客户经理负责日常经营。", "2026-06-01"),
+    ]
+    for customer_code, from_name, to_name, reason, effective in handover_specs:
+        customer = customers[customer_code]
+        db.add(
+            CustomerHandover(
+                company_id=company_id,
+                customer_id=customer.id,
+                from_user_id=users[from_name].id,
+                to_user_id=users[to_name].id,
+                reason=reason,
+                handover_json={
+                    "customer_name": customer.name,
+                    "contracts": [],
+                    "receivables": "已交接应收与回款跟进记录",
+                    "effective_date": effective,
+                },
+                instance_id=None,
+                status="APPROVED",
+                creator_id=users[from_name].id,
+            )
+        )
+
+    complaint_specs = [
+        (
+            "C001",
+            "一期交付进度沟通不畅",
+            "HIGH",
+            "客户反馈现场实施进度周报不及时，要求加强沟通。",
+            "manager",
+            3,
+            "OPEN",
+            None,
+        ),
+        (
+            "C002",
+            "数据迁移文档不完整",
+            "NORMAL",
+            "客户反馈部分接口文档缺失，影响内部运维培训。",
+            "pm",
+            7,
+            "OPEN",
+            None,
+        ),
+        (
+            "C003",
+            "运维响应时效不足",
+            "NORMAL",
+            "客户反馈夜间故障响应超过约定时限。",
+            "manager",
+            -15,
+            "CLOSED",
+            "已安排专人驻场并建立 7×24 响应台账，客户确认整改完成。",
+        ),
+        (
+            "C001",
+            "发票开具延迟",
+            "NORMAL",
+            "客户反馈进度款发票开具延迟。",
+            "finance",
+            -30,
+            "CLOSED",
+            "已补开相关发票并优化开票内部流程。",
+        ),
+    ]
+    for customer_code, title, level, content, owner_name, due_offset, status, solution in complaint_specs:
+        customer = customers[customer_code]
+        closed = status == "CLOSED"
+        db.add(
+            CustomerComplaint(
+                company_id=company_id,
+                customer_id=customer.id,
+                title=title,
+                level=level,
+                content=content,
+                owner_user_id=users[owner_name].id,
+                due_date=today() + timedelta(days=due_offset),
+                status=status,
+                solution=solution,
+                closed_at=now() - timedelta(days=5) if closed else None,
+                creator_id=users[owner_name].id,
+            )
+        )
+
+    satisfaction_specs = [
+        ("C001", "0001", "刘总", 5, "一期交付质量良好，项目团队响应及时。", "2026-11-20"),
+        ("C001", "0001", "王工", 4, "整体满意，希望加强接口文档交付。", "2026-11-22"),
+        ("C002", "0002", "何总", 4, "中台建设达到预期，联调效率可进一步提升。", "2026-11-25"),
+        ("C002", "0002", "陈经理", 4, "团队配合度较高，交付节奏稳定。", "2026-11-26"),
+        ("C003", "0003", "徐总", 3, "服务基本达标，运维响应速度仍需改进。", "2026-11-28"),
+    ]
+    for customer_code, project_key, evaluator, score, comment, eval_date in satisfaction_specs:
+        customer = customers[customer_code]
+        db.add(
+            CustomerSatisfaction(
+                company_id=company_id,
+                customer_id=customer.id,
+                project_id=projects[project_key].id,
+                evaluator=evaluator,
+                score=score,
+                comment=comment,
+                eval_date=_d(eval_date),
+                creator_id=users["manager"].id,
+            )
+        )
+    db.flush()
+
+
+def seed_customer_credit(db: Session, customers: dict[str, Customer]) -> None:
+    for customer in customers.values():
+        crm_service.credit_view(db, customer)
+    db.flush()
 
 
 def seed_workflow_definitions(db: Session, company_id: int) -> dict[str, WorkflowDefinition]:
@@ -869,6 +1503,7 @@ def seed_contracts(
     users: dict[str, User],
     vendors: dict[str, Vendor],
     projects: dict[str, Project],
+    customers: dict[str, Customer],
 ) -> dict[str, Contract]:
     specs = [
         ("HT-2026-0001", "V001", "0001", "智慧园区劳务分包合同", "1200000", "2026-01-10", "2026-01-10", "2026-12-31"),
@@ -881,30 +1516,64 @@ def seed_contracts(
     for no, vendor_code, project_key, name, amount, sign, start, end in specs:
         vendor = vendors[vendor_code]
         project = projects[project_key]
+        total = Decimal(amount)
         contract = Contract(
             company_id=company_id,
             dept_id=users["purchase"].dept_id,
             project_id=project.id,
+            main_project_id=project.id,
             no=no,
+            category="PURCHASE",
             vendor_id=vendor.id,
+            customer_id=None,
+            owner_user_id=users["purchase"].id,
             name=name,
-            amount=Decimal(amount),
+            amount=total,
+            amount_excl_tax=(total / Decimal("1.13")).quantize(Decimal("0.01")),
+            tax_rate=Decimal("0.13"),
             currency="CNY",
             sign_date=_d(sign),
             start_date=_d(start),
             end_date=_d(end),
+            effective_date=_d(start),
+            expiry_date=_d(end),
             pay_terms_json=[
                 {"phase": "预付款", "ratio": 0.3, "days": 15},
                 {"phase": "进度款", "ratio": 0.5, "days": 30},
                 {"phase": "尾款", "ratio": 0.2, "days": 60},
             ],
             status="ACTIVE",
+            seal_status="SEALED",
+            seal_by=users["purchase"].id,
+            sealed_at=datetime.combine(_d(sign), datetime.min.time()),
             remark="电子合同已归档",
             creator_id=users["purchase"].id,
         )
         db.add(contract)
         db.flush()
         result[no] = contract
+        db.add(
+            ContractParty(
+                company_id=company_id,
+                contract_id=contract.id,
+                party_type="VENDOR",
+                party_id=vendor.id,
+                role="PARTY_B",
+                is_main=True,
+                name=vendor.name,
+                contact_snapshot_json={},
+            )
+        )
+        db.add(
+            ContractProject(
+                company_id=company_id,
+                contract_id=contract.id,
+                project_id=project.id,
+                is_main=True,
+                amount_allocated=total,
+                remark="历史合同项目回填",
+            )
+        )
         db.add(
             VendorProject(
                 company_id=company_id,
@@ -918,6 +1587,237 @@ def seed_contracts(
                 score=vendor.score,
             )
         )
+
+    sale_specs = [
+        {
+            "no": "HT-2026-DEMO-XS-0001",
+            "customer_code": "C001",
+            "project_key": "0001",
+            "name": "智慧园区一期建设施工总承包合同",
+            "amount": Decimal("5000000"),
+            "tax_rate": Decimal("0.09"),
+            "sign": "2026-01-05",
+            "start": "2026-01-05",
+            "end": "2027-03-31",
+            "status": "EXECUTING",
+            "owner": "pm",
+            "pay_terms": [
+                {"phase": "预付款", "ratio": 0.3, "days": 30},
+                {"phase": "进度款", "ratio": 0.5, "days": 30},
+                {"phase": "尾款", "ratio": 0.2, "days": 60},
+            ],
+            "plans": [
+                (
+                    "预付款",
+                    Decimal("0.30"),
+                    Decimal("1500000"),
+                    "2026-02-15",
+                    "PAID",
+                    Decimal("1500000"),
+                    "2026-04-10",
+                ),
+                (
+                    "进度款",
+                    Decimal("0.50"),
+                    Decimal("2500000"),
+                    "2026-08-31",
+                    "PARTIAL",
+                    Decimal("800000"),
+                    "2026-08-15",
+                ),
+                ("尾款", Decimal("0.20"), Decimal("1000000"), "2027-02-28", "UNPAID", Decimal("0"), None),
+            ],
+        },
+        {
+            "no": "HT-2026-DEMO-XS-0002",
+            "customer_code": "C002",
+            "project_key": "0002",
+            "name": "城市数据中台建设服务合同",
+            "amount": Decimal("2600000"),
+            "tax_rate": Decimal("0.06"),
+            "sign": "2026-03-01",
+            "start": "2026-03-01",
+            "end": "2026-12-20",
+            "status": "EXECUTING",
+            "owner": "pm",
+            "pay_terms": [
+                {"phase": "预付款", "ratio": 0.3, "days": 15},
+                {"phase": "进度款", "ratio": 0.5, "days": 30},
+                {"phase": "尾款", "ratio": 0.2, "days": 60},
+            ],
+            "plans": [
+                (
+                    "预付款",
+                    Decimal("0.30"),
+                    Decimal("780000"),
+                    "2026-03-15",
+                    "PAID",
+                    Decimal("780000"),
+                    "2026-06-28",
+                ),
+                (
+                    "进度款",
+                    Decimal("0.50"),
+                    Decimal("1300000"),
+                    "2026-09-30",
+                    "PARTIAL",
+                    Decimal("620000"),
+                    "2026-10-20",
+                ),
+                ("尾款", Decimal("0.20"), Decimal("520000"), "2027-03-31", "UNPAID", Decimal("0"), None),
+            ],
+        },
+        {
+            "no": "HT-2026-DEMO-XS-0003",
+            "customer_code": "C003",
+            "project_key": "0003",
+            "name": "运维服务年度框架合同",
+            "amount": Decimal("1200000"),
+            "tax_rate": Decimal("0.06"),
+            "sign": "2025-12-01",
+            "start": "2025-12-01",
+            "end": "2026-10-31",
+            "status": "ACTIVE",
+            "owner": "manager",
+            "pay_terms": [
+                {"phase": "首期款", "ratio": 0.5, "days": 15},
+                {"phase": "尾款", "ratio": 0.5, "days": 30},
+            ],
+            "plans": [
+                ("首期款", Decimal("0.50"), Decimal("600000"), "2026-03-01", "PAID", Decimal("600000"), "2026-03-05"),
+                ("尾款", Decimal("0.50"), Decimal("600000"), "2026-10-31", "UNPAID", Decimal("0"), None),
+            ],
+        },
+    ]
+    for spec in sale_specs:
+        customer = customers[spec["customer_code"]]
+        project = projects[spec["project_key"]]
+        owner = users[spec["owner"]]
+        total = spec["amount"]
+        tax_rate = spec["tax_rate"]
+        contract = Contract(
+            company_id=company_id,
+            dept_id=owner.dept_id,
+            project_id=project.id,
+            main_project_id=project.id,
+            no=spec["no"],
+            category="SALE",
+            vendor_id=None,
+            customer_id=customer.id,
+            owner_user_id=owner.id,
+            name=spec["name"],
+            amount=total,
+            amount_excl_tax=(total / (Decimal("1") + tax_rate)).quantize(Decimal("0.01")),
+            tax_rate=tax_rate,
+            currency="CNY",
+            sign_date=_d(spec["sign"]),
+            start_date=_d(spec["start"]),
+            end_date=_d(spec["end"]),
+            effective_date=_d(spec["start"]),
+            expiry_date=_d(spec["end"]),
+            pay_terms_json=spec["pay_terms"],
+            status=spec["status"],
+            seal_status="SEALED",
+            seal_by=users["contract"].id,
+            sealed_at=datetime.combine(_d(spec["sign"]), datetime.min.time()),
+            remark="销售合同，按里程碑收款",
+            creator_id=users["contract"].id,
+        )
+        db.add(contract)
+        db.flush()
+        result[spec["no"]] = contract
+        db.add(
+            ContractParty(
+                company_id=company_id,
+                contract_id=contract.id,
+                party_type="CUSTOMER",
+                party_id=customer.id,
+                role="PARTY_A",
+                is_main=True,
+                name=customer.name,
+                contact_snapshot_json={"contact": customer.contact or "", "email": customer.email or ""},
+            )
+        )
+        db.add(
+            ContractParty(
+                company_id=company_id,
+                contract_id=contract.id,
+                party_type="OTHER",
+                party_id=None,
+                role="PARTY_B",
+                is_main=False,
+                name=DEMO_COMPANY_NAME,
+                contact_snapshot_json={},
+            )
+        )
+        db.add(
+            ContractProject(
+                company_id=company_id,
+                contract_id=contract.id,
+                project_id=project.id,
+                is_main=True,
+                amount_allocated=total,
+                remark="主合同项目",
+            )
+        )
+        for seq, (plan_name, ratio, plan_amount, plan_date, plan_status, settled, actual) in enumerate(
+            spec["plans"], start=1
+        ):
+            db.add(
+                ContractPaymentPlan(
+                    company_id=company_id,
+                    contract_id=contract.id,
+                    seq=seq,
+                    name=plan_name,
+                    direction="RECEIVE",
+                    ratio=ratio,
+                    amount=plan_amount,
+                    plan_date=_d(plan_date),
+                    status=plan_status,
+                    settled_amount=settled,
+                    actual_date=_d(actual),
+                )
+            )
+
+    db.add(
+        ContractChange(
+            company_id=company_id,
+            contract_id=result["HT-2026-0005"].id,
+            type="AMOUNT",
+            before_json={"amount": "120000.00"},
+            after_json={"amount": "150000.00"},
+            reason="补充运维服务人员配置，合同金额由 12 万元调整为 15 万元。",
+            instance_id=None,
+            status="APPROVED",
+            effective_date=_d("2026-02-15"),
+            applicant_id=users["purchase"].id,
+            version_no=1,
+        )
+    )
+    db.add(
+        ContractTodo(
+            company_id=company_id,
+            contract_id=result["HT-2026-DEMO-XS-0001"].id,
+            type="PAYMENT_PLAN",
+            title="合同 HT-2026-DEMO-XS-0001 付款计划「尾款」将于 2027-02-28 到期",
+            due_date=_d("2027-02-28"),
+            status="OPEN",
+            notified=False,
+            notified_at=None,
+        )
+    )
+    db.add(
+        ContractTodo(
+            company_id=company_id,
+            contract_id=result["HT-2026-DEMO-XS-0003"].id,
+            type="PAYMENT_PLAN",
+            title="合同 HT-2026-DEMO-XS-0003 付款计划「尾款」将于 2026-10-31 到期",
+            due_date=_d("2026-10-31"),
+            status="OPEN",
+            notified=True,
+            notified_at=now(),
+        )
+    )
     db.flush()
     return result
 
@@ -966,6 +1866,8 @@ def seed_payments_and_costs(
         ("2026-02-10", "0003", "V001", "HT-2026-0005", "120000", "5401", "运维劳务费"),
         ("2026-06-15", "0003", "V003", "HT-2026-0003", "45000", "5401", "设备租赁费"),
     ]
+    for contract_no in dict.fromkeys(spec[3] for spec in specs):
+        payable_service.create_from_contract(db, contracts[contract_no])
     for index, (
         pay_date,
         project_key,
@@ -1023,6 +1925,7 @@ def seed_payments_and_costs(
         ).scalar_one_or_none()
         if binding is not None:
             binding.paid_amount = Decimal(str(binding.paid_amount or 0)) + payment.amount
+        payable_service.apply_payment(db, payment, users["finance"])
     db.flush()
 
 
@@ -1032,7 +1935,13 @@ def seed_receipts_revenue(
     users: dict[str, User],
     customers: dict[str, Customer],
     projects: dict[str, Project],
+    contracts: dict[str, Contract],
 ) -> None:
+    sale_by_project = {
+        "0001": contracts["HT-2026-DEMO-XS-0001"].id,
+        "0002": contracts["HT-2026-DEMO-XS-0002"].id,
+        "0003": contracts["HT-2026-DEMO-XS-0003"].id,
+    }
     receipts = [
         ("2026-04-10", "0001", "C001", "1500000", "合同首付款"),
         ("2026-08-15", "0001", "C001", "800000", "进度款"),
@@ -1040,6 +1949,7 @@ def seed_receipts_revenue(
         ("2026-10-20", "0002", "C002", "500000", "验收款"),
         ("2026-03-05", "0003", "C003", "600000", "年度服务费"),
     ]
+    receipt_rows: list[Receipt] = []
     for index, (receipt_date, project_key, customer_code, amount, remark) in enumerate(receipts, start=1):
         project = projects[project_key]
         receipt = Receipt(
@@ -1048,6 +1958,7 @@ def seed_receipts_revenue(
             project_id=project.id,
             no=f"RCPT-2026-DEMO-{index:04d}",
             customer_id=customers[customer_code].id,
+            contract_id=sale_by_project[project_key],
             amount=Decimal(amount),
             currency="CNY",
             receipt_date=_d(receipt_date),
@@ -1058,6 +1969,7 @@ def seed_receipts_revenue(
         )
         db.add(receipt)
         db.flush()
+        receipt_rows.append(receipt)
         record_cost(
             db,
             company_id=company_id,
@@ -1091,6 +2003,7 @@ def seed_receipts_revenue(
             project_id=project.id,
             no=f"REV-2026-DEMO-{index:04d}",
             customer_id=customers[customer_code].id,
+            contract_id=sale_by_project[project_key],
             amount=Decimal(amount),
             currency="CNY",
             confirm_date=day,
@@ -1116,6 +2029,11 @@ def seed_receipts_revenue(
                 applicant_id=users["finance"].id,
                 source_no=revenue.no,
             )
+            receivable_service.create_from_revenue(db, revenue, users["finance"])
+    db.flush()
+    # 收据与应收核销需在全部计收生成应收后执行
+    for receipt in receipt_rows:
+        receivable_service.apply_receipt(db, receipt, users["finance"])
     db.flush()
 
 
@@ -1487,9 +2405,9 @@ def run(reset: bool = False, snapshots: bool = True) -> None:
     db: Session = SessionLocal()
     try:
         db.begin()
-        exists = db.execute(select(Company).where(Company.code == "DEMO")).scalar_one_or_none()
+        exists = db.execute(select(Company).where(Company.code == "TEST")).scalar_one_or_none()
         if exists is not None:
-            print("[seed] 已存在演示公司，如需重建请使用 --reset")
+            print("[test-seed] 已存在测试公司")
             db.rollback()
             return
         perms = seed_permissions(db)
@@ -1497,15 +2415,17 @@ def run(reset: bool = False, snapshots: bool = True) -> None:
         company, depts, users = seed_company_users(db, roles)
         seed_dictionary(db, company.id)
         seed_accounts(db, company.id)
-        customers = seed_customers(db, company.id, users["manager"].id)
+        customers = seed_customers(db, company.id, users)
         defs = seed_workflow_definitions(db, company.id)
         vendors = seed_vendors(db, company.id, users)
         projects = seed_projects(db, company.id, users, customers)
         seed_project_plan(db, company.id, projects, users)
-        contracts = seed_contracts(db, company.id, users, vendors, projects)
+        contracts = seed_contracts(db, company.id, users, vendors, projects, customers)
+        seed_customer_crm(db, company.id, users, customers, projects)
         seed_budgets(db, company.id, projects, users["finance"])
         seed_payments_and_costs(db, company.id, users, vendors, projects, contracts)
-        seed_receipts_revenue(db, company.id, users, customers, projects)
+        seed_receipts_revenue(db, company.id, users, customers, projects, contracts)
+        seed_customer_credit(db, customers)
         expenses = seed_expenses(db, company.id, depts, users, projects)
         seed_leaves(db, company.id, users)
         seed_documents(db, company.id, users)
@@ -1549,10 +2469,13 @@ def run(reset: bool = False, snapshots: bool = True) -> None:
         if snapshots:
             seed_analytics(db, company.id, projects)
         db.commit()
-        print("[seed] 演示数据初始化完成")
-        print(f"[seed] 登录账号：admin / {DEMO_PASSWORD}（首次登录需改密）")
-        print("       其他账号：director/manager/leader/pm/finance/purchase/employee/auditor")
-        print(f"[seed] 数据库：{settings.resolved_database_url}")
+        print("[test-seed] 测试数据初始化完成")
+        print(f"[test-seed] 账号：admin / {DEMO_PASSWORD}（首次登录需改密）")
+        print(
+            "            其他账号：director/manager/leader/pm/finance/purchase/employee/auditor/"
+            "sales/sales_mgr/contract/ar/ap"
+        )
+        print(f"[test-seed] 数据库：{settings.resolved_database_url}")
     except Exception:
         db.rollback()
         raise
@@ -1561,7 +2484,7 @@ def run(reset: bool = False, snapshots: bool = True) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="EOMS 演示数据初始化")
+    parser = argparse.ArgumentParser(description="EOMS 测试基座数据初始化（仅限自动化测试环境）")
     parser.add_argument("--reset", action="store_true", help="删除全部数据后重建（仅限开发环境）")
     parser.add_argument("--no-snapshot", action="store_true", help="跳过报表快照与项目损益生成")
     args = parser.parse_args()

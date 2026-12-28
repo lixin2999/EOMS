@@ -48,7 +48,7 @@
         <el-select v-model="filters.dept_id" placeholder="全部部门" clearable filterable @change="reload">
           <el-option v-for="dept in deptOptions" :key="dept.id" :label="dept.label" :value="dept.id" />
         </el-select>
-        <el-input v-model="filters.keyword" placeholder="项目名称 / 编号" clearable :prefix-icon="Search" style="width: 220px" @keyup.enter="reload" @clear="reload" />
+        <el-input v-model="filters.keyword" placeholder="项目名称 / 编号 / 原编号" clearable :prefix-icon="Search" style="width: 220px" @keyup.enter="reload" @clear="reload" />
         <el-button :icon="Search" @click="reload">查询</el-button>
         <el-button :icon="Refresh" @click="reset">重置</el-button>
         <div class="grow" />
@@ -60,6 +60,7 @@
 
       <el-table v-if="viewMode === 'table'" v-loading="loading" :data="rows" @row-click="goDetail">
         <el-table-column prop="no" label="项目编号" width="160" class-name="mono" />
+        <el-table-column prop="original_no" label="原项目编号" width="150" class-name="mono" show-overflow-tooltip />
         <el-table-column prop="name" label="项目名称" min-width="220" show-overflow-tooltip>
           <template #default="{ row }">
             <el-link type="primary" :underline="false">{{ row.name }}</el-link>
@@ -163,6 +164,13 @@
         </el-row>
         <el-row :gutter="12">
           <el-col :span="12">
+            <el-form-item label="原项目编号">
+              <el-input v-model="createForm.original_no" maxlength="64" placeholder="旧系统项目编号（选填）" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="12">
+          <el-col :span="12">
             <el-form-item label="客户">
               <el-select v-model="createForm.customer_id" filterable clearable style="width: 100%" placeholder="选择客户">
                 <el-option v-for="customer in meta.options.customers || []" :key="customer.id" :label="customer.name" :value="customer.id" />
@@ -248,6 +256,13 @@
               <el-select v-model="initiationForm.type" style="width: 100%">
                 <el-option v-for="(label, value) in PROJECT_TYPES" :key="value" :label="label" :value="value" />
               </el-select>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="原项目编号">
+              <el-input v-model="initiationForm.original_no" maxlength="64" placeholder="旧系统项目编号（选填）" />
             </el-form-item>
           </el-col>
         </el-row>
@@ -414,6 +429,7 @@ function reset() {
 function openCreate() {
   createForm.value = {
     name: '',
+    original_no: '',
     type: 'CONSTRUCTION',
     customer_id: meta.options.customers?.[0]?.id || null,
     manager_id: auth.user.id,
@@ -432,7 +448,10 @@ async function saveCreate() {
   await createRef.value.validate()
   saving.value = true
   try {
-    const data = await projectApi.create({ ...createForm.value })
+    const data = await projectApi.create({
+      ...createForm.value,
+      original_no: (createForm.value.original_no || '').trim() || null
+    })
     ElMessage.success('项目已创建')
     createVisible.value = false
     await load()
@@ -446,6 +465,7 @@ function openInitiation() {
   initiationForm.value = {
     project_id: null,
     name: '',
+    original_no: '',
     type: 'CONSTRUCTION',
     manager_id: auth.user.id,
     plan_start: '',
@@ -484,7 +504,11 @@ async function saveInitiation(submit) {
   await initiateRef.value.validate()
   saving.value = true
   try {
-    await projectApi.createInitiation({ ...initiationForm.value, submit })
+    await projectApi.createInitiation({
+      ...initiationForm.value,
+      original_no: (initiationForm.value.original_no || '').trim() || null,
+      submit
+    })
     ElMessage.success(submit ? '立项审批已提交' : '立项草稿已保存')
     initiationVisible.value = false
     await load()

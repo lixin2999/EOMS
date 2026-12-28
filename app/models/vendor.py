@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Date, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Date, DateTime, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, DomainMixin, IdMixin, TimestampMixin, VersionMixin
@@ -64,30 +64,51 @@ class VendorLicense(Base, IdMixin, TimestampMixin):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     no: Mapped[str | None] = mapped_column(String(128))
     file_id: Mapped[int | None] = mapped_column(Integer)
+    file_ids_json: Mapped[list | None] = mapped_column(JSON)
     valid_from: Mapped[date | None] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date)
 
 
 class Contract(Base, IdMixin, DomainMixin, TimestampMixin, VersionMixin):
+    """统一合同中心主档。
+
+    物理表名保留 ``vd_contract``（兼容旧接口与历史数据），按 V1.1 设计文档扩展为
+    销售/采购等多类别通用合同主档，相对方、项目分摊、付款计划拆入子表。
+    """
+
     __tablename__ = "vd_contract"
     __table_args__ = (
         UniqueConstraint("no", name="uq_vd_contract_no"),
         Index("ix_vd_contract_vendor_status", "vendor_id", "status"),
         Index("ix_vd_contract_project", "project_id"),
+        Index("ix_vd_contract_customer_category", "customer_id", "category"),
     )
 
     no: Mapped[str] = mapped_column(String(64), nullable=False)
-    vendor_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    original_no: Mapped[str | None] = mapped_column(String(64), index=True)
+    category: Mapped[str] = mapped_column(String(16), default="PURCHASE", nullable=False)
+    vendor_id: Mapped[int | None] = mapped_column(Integer)
+    customer_id: Mapped[int | None] = mapped_column(Integer)
     project_id: Mapped[int | None] = mapped_column(Integer, index=True)
+    main_project_id: Mapped[int | None] = mapped_column(Integer)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    amount_excl_tax: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(8, 4))
     currency: Mapped[str] = mapped_column(String(8), default="CNY", nullable=False)
     sign_date: Mapped[date | None] = mapped_column(Date)
     start_date: Mapped[date | None] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
+    effective_date: Mapped[date | None] = mapped_column(Date)
+    expiry_date: Mapped[date | None] = mapped_column(Date)
     pay_terms_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     file_id: Mapped[int | None] = mapped_column(Integer)
+    owner_user_id: Mapped[int | None] = mapped_column(Integer, index=True)
     status: Mapped[str] = mapped_column(String(16), default=ContractStatus.DRAFT.value, nullable=False)
+    seal_status: Mapped[str] = mapped_column(String(16), default="UNSEALED", nullable=False)
+    seal_by: Mapped[int | None] = mapped_column(Integer)
+    sealed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    instance_id: Mapped[int | None] = mapped_column(Integer)
     remark: Mapped[str | None] = mapped_column(String(1000))
 
 

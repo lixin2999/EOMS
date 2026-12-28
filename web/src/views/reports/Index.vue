@@ -3,7 +3,7 @@
     <div class="page-header">
       <div>
         <h2>报表中心</h2>
-        <p>经营总览、营收、现金流、利润、项目损益、供应商支出与审批效率七类报表，支持在线查看、Excel/PDF 导出与月度快照。</p>
+        <p>覆盖经营总览、营收、现金流、利润、项目损益、供应商支出、审批效率及客户营收、应收账龄、合同执行、客户集中度、销售漏斗十二类报表，支持在线查看、Excel/PDF 导出与月度快照。</p>
       </div>
       <div class="tag-row">
         <el-button v-if="auth.can('report:export')" :icon="Download" :loading="exporting" @click="exportReport('excel')">
@@ -59,6 +59,35 @@
           <el-option v-if="code === 'REVENUE'" label="按客户" value="customer" />
         </el-select>
         <el-select
+          v-if="code === 'CUSTOMER_REVENUE'"
+          v-model="filters.group_by"
+          placeholder="分组维度"
+          style="width: 150px"
+        >
+          <el-option label="按客户" value="customer" />
+          <el-option label="按行业" value="industry" />
+          <el-option label="按等级" value="level" />
+          <el-option label="按期间" value="period" />
+        </el-select>
+        <el-select
+          v-if="code === 'CONTRACT_EXEC'"
+          v-model="filters.group_by"
+          placeholder="分组维度"
+          style="width: 150px"
+        >
+          <el-option label="按合同类别" value="category" />
+          <el-option label="按合同明细" value="contract" />
+        </el-select>
+        <el-select
+          v-if="code === 'SALES_FUNNEL'"
+          v-model="filters.group_by"
+          placeholder="分组维度"
+          style="width: 150px"
+        >
+          <el-option label="按阶段" value="stage" />
+          <el-option label="按负责人" value="owner" />
+        </el-select>
+        <el-select
           v-if="['CASHFLOW', 'PROFIT', 'PROJECT_PNL'].includes(code)"
           v-model="filters.project_id"
           placeholder="全部项目"
@@ -71,7 +100,7 @@
         <el-button type="primary" :icon="Search" @click="load">查询</el-button>
         <el-button :icon="Refresh" @click="resetFilters">重置</el-button>
         <div class="grow" />
-        <span class="muted">数据口径：计收 − 付款 − 报销；现金流：收款 −（已付款 PAYMENT + 已付款 EXPENSE）</span>
+        <span v-if="!NEW_REPORT_CODES.includes(code)" class="muted">数据口径：计收 − 付款 − 报销；现金流：收款 −（已付款 PAYMENT + 已付款 EXPENSE）</span>
       </div>
     </div>
 
@@ -494,6 +523,423 @@
           </el-table>
         </div>
       </template>
+
+      <!-- 客户营收分析 -->
+      <template v-else-if="code === 'CUSTOMER_REVENUE'">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-label">合同金额</div>
+            <div class="stat-value small"><money-text :value="data.total_contract_amount" symbol /></div>
+            <div class="stat-foot">{{ data.start }} ~ {{ data.end }} 签订合同</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">确认营收</div>
+            <div class="stat-value small"><money-text :value="data.total_revenue" symbol /></div>
+            <div class="stat-foot">{{ groupByLabel }}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">收款</div>
+            <div class="stat-value small"><money-text :value="data.total_receipt" symbol /></div>
+            <div class="stat-foot">已登记收款</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">毛利 / 毛利率</div>
+            <div class="stat-value small"><money-text :value="data.total_gross_profit" colorize symbol /></div>
+            <div class="stat-foot">成本 {{ moneyShort(data.total_cost) }} · 毛利率 {{ rawPercent(data.gross_margin) }}</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>客户营收分布</h3></div>
+          <chart-box :option="customerRevenueOption" />
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>客户营收明细</h3></div>
+          <el-table :data="data.items || []" size="small" border>
+            <el-table-column :label="customerRevenueLabel" min-width="200" show-overflow-tooltip>
+              <template #default="{ row }">{{ customerRevenueDimension(row) }}</template>
+            </el-table-column>
+            <el-table-column
+              v-if="['industry', 'level'].includes(filters.group_by)"
+              prop="customer_count"
+              label="客户数"
+              width="90"
+              align="right"
+            />
+            <el-table-column label="合同金额" width="140" align="right">
+              <template #default="{ row }"><money-text :value="row.contract_amount" /></template>
+            </el-table-column>
+            <el-table-column label="确认营收" width="140" align="right">
+              <template #default="{ row }"><money-text :value="row.revenue" /></template>
+            </el-table-column>
+            <el-table-column label="收款" width="140" align="right">
+              <template #default="{ row }"><money-text :value="row.receipt" /></template>
+            </el-table-column>
+            <el-table-column label="成本" width="140" align="right">
+              <template #default="{ row }"><money-text :value="row.cost" /></template>
+            </el-table-column>
+            <el-table-column label="毛利" width="140" align="right">
+              <template #default="{ row }"><money-text :value="row.gross_profit" colorize /></template>
+            </el-table-column>
+            <el-table-column label="毛利率" width="100" align="right">
+              <template #default="{ row }">{{ rawPercent(row.gross_margin) }}</template>
+            </el-table-column>
+            <el-table-column label="同比" width="100" align="right">
+              <template #default="{ row }">
+                <span :style="{ color: Number(row.yoy || 0) < 0 ? '#dc2626' : Number(row.yoy || 0) > 0 ? '#16a34a' : undefined }">
+                  {{ rawPercent(row.yoy) }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="占比" width="90" align="right">
+              <template #default="{ row }">{{ rawPercent(row.ratio) }}</template>
+            </el-table-column>
+          </el-table>
+          <div v-if="!(data.items || []).length" class="empty" style="padding: 40px 0">区间内暂无客户营收数据</div>
+        </div>
+      </template>
+
+      <!-- 应收账龄分析 -->
+      <template v-else-if="code === 'RECEIVABLE_AGING'">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-label">应收余额</div>
+            <div class="stat-value small"><money-text :value="data.total_balance" symbol /></div>
+            <div class="stat-foot">未核销应收合计</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">逾期金额</div>
+            <div class="stat-value small"><money-text :value="data.total_overdue" symbol /></div>
+            <div class="stat-foot">超过到期日未核销</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">整体逾期率</div>
+            <div class="stat-value">{{ rawPercent(data.overdue_rate) }}</div>
+            <div class="stat-foot">逾期金额 / 应收余额</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">涉及客户数</div>
+            <div class="stat-value">{{ data.customer_count || 0 }}</div>
+            <div class="stat-foot">统计期间 {{ data.start }} ~ {{ data.end }}</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>账龄区间分布</h3></div>
+          <chart-box :option="agingOption" />
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>账龄区间汇总</h3></div>
+          <el-table :data="data.buckets || []" size="small" border>
+            <el-table-column prop="bucket" label="账龄区间" min-width="140" />
+            <el-table-column label="余额" width="170" align="right">
+              <template #default="{ row }"><money-text :value="row.amount" /></template>
+            </el-table-column>
+            <el-table-column prop="count" label="笔数" width="90" align="right" />
+            <el-table-column label="占比" width="110" align="right">
+              <template #default="{ row }">{{ rawPercent(row.ratio) }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>客户应收账龄明细</h3></div>
+          <el-table :data="data.items || []" size="small" border>
+            <el-table-column label="客户" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">
+                <el-link
+                  v-if="row.customer_id"
+                  type="primary"
+                  :underline="false"
+                  @click="$router.push(`/customers/${row.customer_id}`)"
+                >{{ row.customer_name }}</el-link>
+                <span v-else>{{ row.customer_name }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="应收余额" width="145" align="right">
+              <template #default="{ row }"><money-text :value="row.balance" /></template>
+            </el-table-column>
+            <el-table-column label="未到期" width="135" align="right">
+              <template #default="{ row }"><money-text :value="row.not_due" /></template>
+            </el-table-column>
+            <el-table-column label="1-30天" width="125" align="right">
+              <template #default="{ row }"><money-text :value="row.overdue_1_30" /></template>
+            </el-table-column>
+            <el-table-column label="31-60天" width="125" align="right">
+              <template #default="{ row }"><money-text :value="row.overdue_31_60" /></template>
+            </el-table-column>
+            <el-table-column label="61-90天" width="125" align="right">
+              <template #default="{ row }"><money-text :value="row.overdue_61_90" /></template>
+            </el-table-column>
+            <el-table-column label="90天以上" width="125" align="right">
+              <template #default="{ row }"><money-text :value="row.overdue_over_90" /></template>
+            </el-table-column>
+            <el-table-column label="逾期金额" width="135" align="right">
+              <template #default="{ row }"><money-text :value="row.overdue_amount" colorize /></template>
+            </el-table-column>
+            <el-table-column label="逾期率" width="95" align="right">
+              <template #default="{ row }">{{ rawPercent(row.overdue_rate) }}</template>
+            </el-table-column>
+            <el-table-column prop="max_overdue_days" label="最长逾期(天)" width="125" align="right" />
+            <el-table-column label="风险等级" width="100">
+              <template #default="{ row }"><status-tag :value="row.risk_level" :labels="RISK_LABELS" /></template>
+            </el-table-column>
+          </el-table>
+          <div v-if="!(data.items || []).length" class="empty" style="padding: 40px 0">暂无未核销应收</div>
+        </div>
+      </template>
+
+      <!-- 合同执行与履约 -->
+      <template v-else-if="code === 'CONTRACT_EXEC'">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-label">纳入统计合同</div>
+            <div class="stat-value">{{ data.total_contracts || 0 }}</div>
+            <div class="stat-foot">非草稿 / 非终止合同</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">合同总额</div>
+            <div class="stat-value small"><money-text :value="data.total_amount" symbol /></div>
+            <div class="stat-foot">{{ data.start }} ~ {{ data.end }}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">已执行金额</div>
+            <div class="stat-value small"><money-text :value="data.total_executed" symbol /></div>
+            <div class="stat-foot">执行率 {{ rawPercent(data.exec_rate) }}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">逾期计划 / 即将到期</div>
+            <div class="stat-value" :style="{ color: Number(data.overdue_plan_count || 0) > 0 ? '#dc2626' : undefined }">
+              {{ data.overdue_plan_count || 0 }} / {{ data.expiring_count || 0 }}
+            </div>
+            <div class="stat-foot">逾期付款计划 / 30天内到期合同</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>合同执行对比</h3></div>
+          <chart-box :option="contractExecOption" />
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>合同执行明细</h3></div>
+          <el-table v-if="filters.group_by === 'contract'" :data="data.contracts || []" size="small" border>
+            <el-table-column prop="contract_no" label="合同编号" width="160" class-name="mono" />
+            <el-table-column label="合同名称" min-width="210" show-overflow-tooltip>
+              <template #default="{ row }">
+                <el-link
+                  v-if="row.contract_id"
+                  type="primary"
+                  :underline="false"
+                  @click="$router.push(`/contracts/${row.contract_id}`)"
+                >{{ row.contract_name }}</el-link>
+                <span v-else>{{ row.contract_name }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="类别" width="105">
+              <template #default="{ row }">{{ labelOf(CONTRACT_CATEGORIES, row.category) }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="100">
+              <template #default="{ row }"><status-tag :value="row.status" :labels="CONTRACT_STATUS" /></template>
+            </el-table-column>
+            <el-table-column label="合同金额" width="145" align="right">
+              <template #default="{ row }"><money-text :value="row.amount" /></template>
+            </el-table-column>
+            <el-table-column label="已执行" width="145" align="right">
+              <template #default="{ row }"><money-text :value="row.executed" /></template>
+            </el-table-column>
+            <el-table-column label="执行率" width="95" align="right">
+              <template #default="{ row }">{{ rawPercent(row.exec_rate) }}</template>
+            </el-table-column>
+            <el-table-column prop="overdue_plans" label="逾期计划" width="95" align="right" />
+            <el-table-column label="即将到期" width="95" align="center">
+              <template #default="{ row }">
+                <span v-if="row.expiring" class="chip warn">30天内</span>
+                <span v-else class="muted">-</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-table v-else :data="data.categories || []" size="small" border>
+            <el-table-column label="合同类别" min-width="180">
+              <template #default="{ row }">{{ row.category_name || labelOf(CONTRACT_CATEGORIES, row.category) }}</template>
+            </el-table-column>
+            <el-table-column prop="contract_count" label="合同数" width="100" align="right" />
+            <el-table-column label="合同金额" width="160" align="right">
+              <template #default="{ row }"><money-text :value="row.amount" /></template>
+            </el-table-column>
+            <el-table-column label="已执行" width="160" align="right">
+              <template #default="{ row }"><money-text :value="row.executed" /></template>
+            </el-table-column>
+            <el-table-column label="执行率" width="105" align="right">
+              <template #default="{ row }">{{ rawPercent(row.exec_rate) }}</template>
+            </el-table-column>
+            <el-table-column prop="overdue_plans" label="逾期计划" width="100" align="right" />
+            <el-table-column prop="expiring_count" label="30天内到期" width="115" align="right" />
+          </el-table>
+          <div
+            v-if="!(filters.group_by === 'contract' ? data.contracts : data.categories || []).length"
+            class="empty"
+            style="padding: 40px 0"
+          >暂无合同执行数据</div>
+        </div>
+      </template>
+
+      <!-- 客户集中度 -->
+      <template v-else-if="code === 'CUSTOMER_CONCENTRATION'">
+        <el-alert
+          v-if="data.warning"
+          type="warning"
+          :closable="false"
+          style="margin-bottom: 14px"
+          title="客户集中度偏高：Top1 占比≥30% 或 CR5≥60%，存在大客户依赖风险，请关注客户结构优化。"
+        />
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-label">{{ concentrationMetricLabel }}总额</div>
+            <div class="stat-value small"><money-text :value="data.total_revenue" symbol /></div>
+            <div class="stat-foot">{{ data.start }} ~ {{ data.end }}</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">客户数量</div>
+            <div class="stat-value">{{ data.customer_count || 0 }}</div>
+            <div class="stat-foot">区间内有{{ concentrationMetricLabel }}的客户</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">Top1 占比</div>
+            <div class="stat-value" :style="{ color: Number(data.top1_ratio || 0) >= 30 ? '#dc2626' : undefined }">
+              {{ rawPercent(data.top1_ratio) }}
+            </div>
+            <div class="stat-foot">第一大客户集中度</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">CR5 集中度</div>
+            <div class="stat-value" :style="{ color: Number(data.cr5 || 0) >= 60 ? '#dc2626' : undefined }">
+              {{ rawPercent(data.cr5) }}
+            </div>
+            <div class="stat-foot">前 5 大客户占比</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">CR10 集中度</div>
+            <div class="stat-value">{{ rawPercent(data.cr10) }}</div>
+            <div class="stat-foot">前 10 大客户占比</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>客户集中度排行（Top {{ (data.items || []).length }}）</h3></div>
+          <chart-box :option="concentrationOption" />
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>客户集中度明细</h3></div>
+          <el-table :data="data.items || []" size="small" border>
+            <el-table-column prop="rank" label="排名" width="70" align="center" />
+            <el-table-column label="客户" min-width="220" show-overflow-tooltip>
+              <template #default="{ row }">
+                <el-link
+                  v-if="row.customer_id"
+                  type="primary"
+                  :underline="false"
+                  @click="$router.push(`/customers/${row.customer_id}`)"
+                >{{ row.customer_name }}</el-link>
+                <span v-else>{{ row.customer_name }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column :label="concentrationMetricLabel" width="180" align="right">
+              <template #default="{ row }"><money-text :value="row.revenue" symbol /></template>
+            </el-table-column>
+            <el-table-column label="占比" width="110" align="right">
+              <template #default="{ row }">{{ rawPercent(row.ratio) }}</template>
+            </el-table-column>
+            <el-table-column label="累计占比" width="120" align="right">
+              <template #default="{ row }">{{ rawPercent(row.cumulative_ratio) }}</template>
+            </el-table-column>
+          </el-table>
+          <div v-if="!(data.items || []).length" class="empty" style="padding: 40px 0">区间内暂无客户营收或收款数据</div>
+        </div>
+      </template>
+
+      <!-- 销售漏斗 -->
+      <template v-else-if="code === 'SALES_FUNNEL'">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-label">线索总数</div>
+            <div class="stat-value">{{ data.lead_count || 0 }}</div>
+            <div class="stat-foot">全部线索</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">商机数量</div>
+            <div class="stat-value">{{ data.opportunity_count || 0 }}</div>
+            <div class="stat-foot">商机金额 <money-text :value="data.opportunity_amount" short /></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">赢单数量 / 金额</div>
+            <div class="stat-value">{{ data.won_count || 0 }}</div>
+            <div class="stat-foot">赢单金额 <money-text :value="data.won_amount" short /></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">赢单率</div>
+            <div class="stat-value">{{ rawPercent(data.win_rate) }}</div>
+            <div class="stat-foot">赢单数 / 商机数</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">线索转化率</div>
+            <div class="stat-value">{{ rawPercent(data.conversion_rate) }}</div>
+            <div class="stat-foot">赢单数 / 线索数</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">平均成交周期</div>
+            <div class="stat-value">{{ Number(data.avg_cycle_days || 0).toFixed(1) }} <span style="font-size: 13px">天</span></div>
+            <div class="stat-foot">赢单商机创建至更新时长</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <h3>{{ filters.group_by === 'owner' ? '负责人商机业绩' : '销售漏斗阶段分布' }}</h3>
+          </div>
+          <chart-box :option="salesFunnelOption" />
+        </div>
+
+        <div class="card">
+          <div class="card-title"><h3>{{ filters.group_by === 'owner' ? '负责人维度明细' : '阶段维度明细' }}</h3></div>
+          <el-table v-if="filters.group_by === 'owner'" :data="data.items || []" size="small" border>
+            <el-table-column prop="owner_name" label="负责人" min-width="160" />
+            <el-table-column prop="count" label="商机数" width="90" align="right" />
+            <el-table-column label="商机金额" width="150" align="right">
+              <template #default="{ row }"><money-text :value="row.amount" /></template>
+            </el-table-column>
+            <el-table-column prop="won_count" label="赢单数" width="90" align="right" />
+            <el-table-column label="赢单金额" width="150" align="right">
+              <template #default="{ row }"><money-text :value="row.won_amount" /></template>
+            </el-table-column>
+            <el-table-column label="转化率" width="95" align="right">
+              <template #default="{ row }">{{ rawPercent(row.conversion_rate) }}</template>
+            </el-table-column>
+            <el-table-column label="平均周期" width="110" align="right">
+              <template #default="{ row }">{{ Number(row.avg_cycle_days || 0).toFixed(1) }} 天</template>
+            </el-table-column>
+          </el-table>
+          <el-table v-else :data="data.items || []" size="small" border>
+            <el-table-column prop="stage_name" label="阶段" min-width="150">
+              <template #default="{ row }">{{ row.stage_name || labelOf(OPPORTUNITY_STAGES, row.stage) }}</template>
+            </el-table-column>
+            <el-table-column prop="count" label="商机数" width="100" align="right" />
+            <el-table-column label="商机金额" width="160" align="right">
+              <template #default="{ row }"><money-text :value="row.amount" /></template>
+            </el-table-column>
+            <el-table-column label="数量占比" width="110" align="right">
+              <template #default="{ row }">{{ rawPercent(row.ratio) }}</template>
+            </el-table-column>
+            <el-table-column label="金额占比" width="110" align="right">
+              <template #default="{ row }">{{ rawPercent(row.amount_ratio) }}</template>
+            </el-table-column>
+          </el-table>
+          <div v-if="!(data.items || []).length" class="empty" style="padding: 40px 0">暂无销售漏斗数据</div>
+        </div>
+      </template>
     </div>
 
     <div class="card">
@@ -552,14 +998,27 @@ import dayjs from 'dayjs'
 import { iamApi, reportApi } from '@/api'
 import ChartBox from '@/components/ChartBox.vue'
 import MoneyText from '@/components/MoneyText.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useMetaStore } from '@/stores/meta'
 import { datetime, moneyShort, rawPercent } from '@/utils/format'
-import { FLOW_BIZ_TYPES, labelOf, REPORT_NAMES } from '@/utils/constants'
+import {
+  CONTRACT_CATEGORIES,
+  CONTRACT_STATUS,
+  CUSTOMER_LEVELS,
+  FLOW_BIZ_TYPES,
+  labelOf,
+  OPPORTUNITY_STAGES,
+  REPORT_NAMES
+} from '@/utils/constants'
 import { saveBlob } from '@/utils/download'
 
 const auth = useAuthStore()
 const meta = useMetaStore()
+
+const NEW_REPORT_CODES = ['CUSTOMER_REVENUE', 'RECEIVABLE_AGING', 'CONTRACT_EXEC', 'CUSTOMER_CONCENTRATION', 'SALES_FUNNEL']
+const RISK_LABELS = { HIGH: '高风险', MEDIUM: '中风险', LOW: '低风险' }
+const GROUP_DEFAULTS = { CUSTOMER_REVENUE: 'customer', CONTRACT_EXEC: 'category', SALES_FUNNEL: 'stage' }
 
 const current = dayjs()
 const code = ref('OVERVIEW')
@@ -580,8 +1039,31 @@ const snapshotLoading = ref(false)
 const snapshotVisible = ref(false)
 const snapshotView = ref({})
 
-const GROUP_LABELS = { period: '期间', project: '项目', customer: '客户' }
+const GROUP_LABELS = {
+  period: '期间',
+  project: '项目',
+  customer: '客户',
+  industry: '行业',
+  level: '等级',
+  category: '合同类别',
+  contract: '合同明细',
+  stage: '阶段',
+  owner: '负责人'
+}
 const groupByLabel = computed(() => GROUP_LABELS[filters.group_by] || '期间')
+const customerRevenueLabel = computed(() => GROUP_LABELS[filters.group_by] || '客户')
+const concentrationMetricLabel = computed(() => (data.value.source === 'RECEIPT' ? '收款' : '营收'))
+
+function defaultGroupBy(reportCode) {
+  return GROUP_DEFAULTS[reportCode] || 'period'
+}
+
+function customerRevenueDimension(row) {
+  if (filters.group_by === 'industry') return row.industry || '未分类'
+  if (filters.group_by === 'level') return row.level ? labelOf(CUSTOMER_LEVELS, row.level) : '未分级'
+  if (filters.group_by === 'period') return row.period
+  return row.customer_name || (row.customer_id ? customerName(row.customer_id) : '-')
+}
 
 const cashNet = computed(() => Number(data.value.receipt || 0) - Number(data.value.payment || 0) - Number(data.value.expense || 0))
 const cashflowRate = computed(() => {
@@ -636,7 +1118,9 @@ function pnlTotal(field) {
 function currentParams() {
   if (code.value === 'OVERVIEW') return { year: Number(filters.year) }
   const params = { start: filters.start || null, end: filters.end || null }
-  if (['REVENUE', 'PROFIT'].includes(code.value)) params.group_by = filters.group_by
+  if (['REVENUE', 'PROFIT', 'CUSTOMER_REVENUE', 'CONTRACT_EXEC', 'SALES_FUNNEL'].includes(code.value)) {
+    params.group_by = filters.group_by
+  }
   if (['CASHFLOW', 'PROFIT', 'PROJECT_PNL'].includes(code.value) && filters.project_id) params.project_id = filters.project_id
   return params
 }
@@ -661,7 +1145,7 @@ async function loadSnapshots() {
 
 function onCodeChange() {
   data.value = {}
-  if (!['REVENUE', 'PROFIT'].includes(code.value)) filters.group_by = 'period'
+  filters.group_by = defaultGroupBy(code.value)
   load()
   loadSnapshots()
 }
@@ -670,7 +1154,7 @@ function resetFilters() {
   filters.year = String(current.year())
   filters.start = `${current.year()}-01`
   filters.end = `${current.year()}-12`
-  filters.group_by = 'period'
+  filters.group_by = defaultGroupBy(code.value)
   filters.project_id = null
   load()
 }
@@ -927,6 +1411,254 @@ const approvalOption = computed(() => {
       { name: '平均办结时长', type: 'bar', barMaxWidth: 28, itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] }, data: rows.map((row) => row.avg_hours) },
       { name: '驳回率', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 6, lineStyle: { width: 2, color: '#ef4444' }, itemStyle: { color: '#ef4444' }, data: rows.map((row) => row.reject_rate) },
       { name: '超时率', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 6, lineStyle: { width: 2, color: '#f59e0b' }, itemStyle: { color: '#f59e0b' }, data: rows.map((row) => row.overdue_rate) }
+    ]
+  }
+})
+
+const customerRevenueOption = computed(() => {
+  const rows = (data.value.items || []).slice(0, 10)
+  return {
+    ...baseAxis,
+    legend: { top: 0, data: ['确认营收', '毛利率'] },
+    xAxis: {
+      type: 'category',
+      data: rows.map((row) => customerRevenueDimension(row)),
+      axisLabel: { interval: 0, rotate: rows.length > 6 ? 24 : 0 }
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: '营收',
+        axisLabel: { formatter: (value) => moneyShort(value) },
+        splitLine: { lineStyle: { color: '#f1f5f9' } }
+      },
+      {
+        type: 'value',
+        name: '毛利率',
+        axisLabel: { formatter: (value) => `${value}%` },
+        splitLine: { show: false }
+      }
+    ],
+    series: [
+      {
+        name: '确认营收',
+        type: 'bar',
+        barMaxWidth: 30,
+        itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] },
+        data: rows.map((row) => row.revenue)
+      },
+      {
+        name: '毛利率',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2, color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' },
+        data: rows.map((row) => Number(row.gross_margin || 0))
+      }
+    ]
+  }
+})
+
+const agingOption = computed(() => {
+  const rows = data.value.buckets || []
+  return {
+    ...baseAxis,
+    xAxis: { type: 'category', data: rows.map((row) => row.bucket) },
+    yAxis: {
+      type: 'value',
+      axisLabel: { formatter: (value) => moneyShort(value) },
+      splitLine: { lineStyle: { color: '#f1f5f9' } }
+    },
+    series: [
+      {
+        name: '应收余额',
+        type: 'bar',
+        barMaxWidth: 42,
+        itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] },
+        label: { show: true, position: 'top', formatter: (params) => moneyShort(params.value) },
+        data: rows.map((row) => row.amount)
+      }
+    ]
+  }
+})
+
+const contractExecOption = computed(() => {
+  const isContract = filters.group_by === 'contract'
+  const source = isContract
+    ? [...(data.value.contracts || [])].sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)).slice(0, 10)
+    : data.value.categories || []
+  const names = source.map((row) =>
+    isContract ? row.contract_name : row.category_name || labelOf(CONTRACT_CATEGORIES, row.category)
+  )
+  return {
+    ...baseAxis,
+    legend: { top: 0, data: ['合同金额', '已执行', '执行率'] },
+    xAxis: {
+      type: 'category',
+      data: names,
+      axisLabel: { interval: 0, rotate: names.length > 6 ? 24 : 0 }
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: '金额',
+        axisLabel: { formatter: (value) => moneyShort(value) },
+        splitLine: { lineStyle: { color: '#f1f5f9' } }
+      },
+      {
+        type: 'value',
+        name: '执行率',
+        axisLabel: { formatter: (value) => `${value}%` },
+        splitLine: { show: false }
+      }
+    ],
+    series: [
+      {
+        name: '合同金额',
+        type: 'bar',
+        barMaxWidth: 26,
+        itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] },
+        data: source.map((row) => row.amount)
+      },
+      {
+        name: '已执行',
+        type: 'bar',
+        barMaxWidth: 26,
+        itemStyle: { color: '#16a34a', borderRadius: [4, 4, 0, 0] },
+        data: source.map((row) => row.executed)
+      },
+      {
+        name: '执行率',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2, color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' },
+        data: source.map((row) => Number(row.exec_rate || 0))
+      }
+    ]
+  }
+})
+
+const concentrationOption = computed(() => {
+  const rows = data.value.items || []
+  return {
+    ...baseAxis,
+    legend: { top: 0, data: [concentrationMetricLabel.value, '累计占比'] },
+    xAxis: {
+      type: 'category',
+      data: rows.map((row) => row.customer_name),
+      axisLabel: { interval: 0, rotate: rows.length > 6 ? 24 : 0 }
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: '金额',
+        axisLabel: { formatter: (value) => moneyShort(value) },
+        splitLine: { lineStyle: { color: '#f1f5f9' } }
+      },
+      {
+        type: 'value',
+        name: '累计占比',
+        max: 100,
+        axisLabel: { formatter: (value) => `${value}%` },
+        splitLine: { show: false }
+      }
+    ],
+    series: [
+      {
+        name: concentrationMetricLabel.value,
+        type: 'bar',
+        barMaxWidth: 30,
+        itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] },
+        data: rows.map((row) => row.revenue)
+      },
+      {
+        name: '累计占比',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2, color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' },
+        data: rows.map((row) => Number(row.cumulative_ratio || 0))
+      }
+    ]
+  }
+})
+
+const salesFunnelOption = computed(() => {
+  const rows = data.value.items || []
+  if (filters.group_by === 'owner') {
+    return {
+      ...baseAxis,
+      legend: { top: 0, data: ['商机金额', '赢单金额'] },
+      xAxis: {
+        type: 'category',
+        data: rows.map((row) => row.owner_name),
+        axisLabel: { interval: 0, rotate: rows.length > 6 ? 24 : 0 }
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { formatter: (value) => moneyShort(value) },
+        splitLine: { lineStyle: { color: '#f1f5f9' } }
+      },
+      series: [
+        {
+          name: '商机金额',
+          type: 'bar',
+          barMaxWidth: 24,
+          itemStyle: { color: '#2563eb', borderRadius: [3, 3, 0, 0] },
+          data: rows.map((row) => row.amount)
+        },
+        {
+          name: '赢单金额',
+          type: 'bar',
+          barMaxWidth: 24,
+          itemStyle: { color: '#16a34a', borderRadius: [3, 3, 0, 0] },
+          data: rows.map((row) => row.won_amount)
+        }
+      ]
+    }
+  }
+  return {
+    ...baseAxis,
+    legend: { top: 0, data: ['商机数量', '商机金额'] },
+    xAxis: {
+      type: 'category',
+      data: rows.map((row) => row.stage_name || labelOf(OPPORTUNITY_STAGES, row.stage)),
+      axisLabel: { interval: 0 }
+    },
+    yAxis: [
+      { type: 'value', name: '数量', splitLine: { lineStyle: { color: '#f1f5f9' } } },
+      {
+        type: 'value',
+        name: '金额',
+        axisLabel: { formatter: (value) => moneyShort(value) },
+        splitLine: { show: false }
+      }
+    ],
+    series: [
+      {
+        name: '商机数量',
+        type: 'bar',
+        barMaxWidth: 36,
+        itemStyle: { color: '#2563eb', borderRadius: [4, 4, 0, 0] },
+        data: rows.map((row) => row.count)
+      },
+      {
+        name: '商机金额',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        symbolSize: 6,
+        lineStyle: { width: 2, color: '#f59e0b' },
+        itemStyle: { color: '#f59e0b' },
+        data: rows.map((row) => row.amount)
+      }
     ]
   }
 })

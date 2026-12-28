@@ -73,6 +73,7 @@
               <div class="section-title">项目信息</div>
               <div class="info-grid">
                 <div class="info-item"><span class="label">项目编号</span><span class="value mono">{{ project.no }}</span></div>
+                <div class="info-item"><span class="label">原项目编号</span><span class="value mono">{{ project.original_no || '-' }}</span></div>
                 <div class="info-item"><span class="label">项目名称</span><span class="value">{{ project.name }}</span></div>
                 <div class="info-item"><span class="label">项目类型</span><span class="value">{{ labelOf(PROJECT_TYPES, project.type) }}</span></div>
                 <div class="info-item"><span class="label">当前阶段</span><span class="value">{{ labelOf(PROJECT_STAGES, project.stage) }}</span></div>
@@ -478,6 +479,11 @@
                 <el-option v-for="(label, value) in PROJECT_TYPES" :key="value" :label="label" :value="value" />
               </el-select>
             </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="原项目编号"><el-input v-model="editForm.original_no" maxlength="64" placeholder="旧系统项目编号（选填）" /></el-form-item>
           </el-col>
         </el-row>
         <el-row :gutter="12">
@@ -1037,6 +1043,7 @@ const editForm = ref({})
 function openEditProject() {
   editForm.value = {
     name: project.value.name,
+    original_no: project.value.original_no || '',
     type: project.value.type,
     manager_id: project.value.manager_id,
     dept_id: project.value.dept_id,
@@ -1058,7 +1065,10 @@ async function saveProject() {
   }
   saving.value = true
   try {
-    await projectApi.update(projectId.value, editForm.value)
+    await projectApi.update(projectId.value, {
+      ...editForm.value,
+      original_no: (editForm.value.original_no || '').trim() || null
+    })
     ElMessage.success('项目已更新')
     editVisible.value = false
     await loadProject()

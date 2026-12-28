@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.iam import User
 from app.models.platform import Notification, Outbox
+from app.services.iam.audit import write_audit
 from app.utils.datetime import now
 
 
@@ -77,13 +78,23 @@ def notify_with_email(
         queue_email(db, company_id=company_id, user_ids=user_ids, subject=title, content=content)
 
 
-def mark_read(db: Session, user: User, notification_id: int) -> None:
+def mark_read(db: Session, user: User, notification_id: int) -> bool:
     item = db.execute(
         select(Notification).where(Notification.id == notification_id, Notification.user_id == user.id)
     ).scalar_one_or_none()
     if item and item.read_at is None:
         item.read_at = now()
         db.flush()
+        write_audit(
+            db,
+            user=user,
+            action="READ_NOTIFICATION",
+            target_type="NOTIFICATION",
+            target_id=item.id,
+            after={"read_at": item.read_at},
+        )
+        return True
+    return False
 
 
 def mark_all_read(db: Session, user: User) -> int:
@@ -95,6 +106,15 @@ def mark_all_read(db: Session, user: User) -> int:
         item.read_at = now()
         count += 1
     db.flush()
+    if count:
+        write_audit(
+            db,
+            user=user,
+            action="READ_ALL_NOTIFICATIONS",
+            target_type="NOTIFICATION",
+            target_id=0,
+            after={"count": count},
+        )
     return count
 
 

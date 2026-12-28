@@ -22,6 +22,8 @@ export default defineConfig({
     }
   },
   build: {
+    // 兼容较旧的 Chromium / 企业内网浏览器，避免输出过新的语法特性
+    target: 'es2015',
     chunkSizeWarningLimit: 1600,
     rollupOptions: {
       output: {

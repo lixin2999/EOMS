@@ -1,6 +1,6 @@
 # 东研智联科技企业运营管理系统
 
-一体化企业运营管理平台：审批流、项目管理、供应商与合同、成本与预算、经营报表、平台管理。
+一体化企业运营管理平台：审批流、CRM 客户管理、统一合同中心、项目管理、供应商管理、应收应付与成本预算、经营报表、平台管理。
 后端 FastAPI + SQLAlchemy 2.0 + Celery，前端 Vue 3 + Element Plus，生产环境以 Docker Compose 编排。
 
 设计依据：[`docs/企业运营管理系统（EOMS）概要设计文档.md`](docs/企业运营管理系统（EOMS）概要设计文档.md)
@@ -29,13 +29,15 @@
 
 ## 2. 功能范围
 
-- **认证与权限**：JWT 双令牌（access 30min / refresh 3d），浏览器会话通过 HttpOnly Cookie（`eoms_at` / `eoms_rt`）下发并配合双提交 CSRF（`eoms_csrf` + `X-CSRF-Token`），脚本/第三方集成仍可用 `Authorization: Bearer`；Redis 黑名单与刷新令牌原子轮换/重放检测，Argon2 密码、图形验证码、登录失败锁定、并发会话上限、首登/过期强制改密；RBAC + 数据域（`ALL / COMPANY / DEPT / DEPT_TREE / PROJECT / SELF`），多角色取并集且收敛到公司边界，PostgreSQL RLS 兜底。
-- **审批中心**：费用报销、请假、公文发文；四级可配置流程（线性四级 + 金额阈值升级 + 节点内加签/会签），支持同意/驳回/转办/加签/撤回/催办/抄送，DB 行锁 + Redis 分布式锁保证并发安全。
-- **项目管理**：立项、变更、验收、结项归档，里程碑与进度，项目成员与数据域联动，版本乐观锁。
-- **供应商与合同**：供应商准入/评价/黑名单、合同签订与续签/终止、敏感字段加密与脱敏。
-- **成本与预算**：成本记录（幂等 `record_key`、冲销生成负数流水）、付款登记、预算占用与阈值预警、会计期间关账校验。
-- **经营报表**：项目损益、收入、现金流、审批效率等报表，快照生成与 Excel/PDF 导出。
-- **平台管理**：用户/角色/部门/字典/参数/客户、审计日志、通知中心、文件中心、看板。
+- **认证与权限**：JWT 双令牌（access 30min / refresh 3d），浏览器会话通过 HttpOnly Cookie（`eoms_at` / `eoms_rt`）下发并配合双提交 CSRF（`eoms_csrf` + `X-CSRF-Token`），脚本/第三方集成仍可用 `Authorization: Bearer`；Redis 黑名单与刷新令牌原子轮换/重放检测，Argon2 密码、图形验证码、登录失败锁定、并发会话上限、首登/过期强制改密；RBAC + 数据域（`ALL / COMPANY / DEPT / DEPT_TREE / PROJECT / SELF / CUSTOMER`），多角色取并集且收敛到公司边界，PostgreSQL RLS 兜底；内置 14 个角色，含销售、销售经理、合同管理员、应收会计、应付会计等专用角色。
+- **审批中心**：费用报销、请假、公文发文、合同审批、客户资料变更、客户交接；四级可配置流程（线性四级 + 金额阈值升级 + 节点内加签/会签），支持同意/驳回/转办/加签/撤回/催办/抄送，DB 行锁 + Redis 分布式锁保证并发安全。
+- **CRM 客户管理**：客户档案（查重、标签、等级、状态、信用额度与账期）、联系人加密脱敏与明文授权查看、跟进记录、线索/商机/销售漏斗与商机转立项、客户公海与认领/释放、交接流程、关键字段变更审批、黑名单审批与解除、投诉闭环、满意度评价、360° 客户视图、休眠扫描与导出。
+- **统一合同中心**：销售/采购/框架/租赁/劳务/其他六类合同，覆盖相对方、项目分摊、收付款计划、附件、用印登记、变更审批、状态流、风险提示与待办；采购合同激活自动生成应付，合同台账导出。
+- **项目管理**：立项、变更、验收、结项归档，里程碑与进度，项目成员与数据域联动，版本乐观锁；支持原项目编号。
+- **供应商管理**：供应商准入/评价/黑名单、资质证照多文件上传与到期提醒、敏感字段加密与脱敏。
+- **应收应付与成本预算**：应收/应付台账与核销（收款核销应收、付款核销应付或 FIFO 自动核销、核销明细只读）、计收确认自动生成应收、采购合同自动生成应付、成本记录（幂等 `record_key`、冲销生成负数流水）、预算占用与阈值预警、会计期间关账校验。
+- **经营报表**：12 类报表（经营总览、营收、现金流量、利润、项目损益、供应商支出、审批效率、客户营收分析、应收账龄、合同执行履约、客户集中度、销售漏斗），支持多维筛选、快照生成与 Excel/PDF 导出。
+- **平台管理**：用户/角色/部门/字典/参数、审计日志（覆盖业务写操作与登录/登出认证行为）、通知中心、文件中心、看板。
 
 ## 3. 目录结构
 
@@ -46,15 +48,13 @@ EOMS/
 │   ├── core/               # 配置、鉴权、错误、日志、缓存、数据域
 │   ├── models/             # ORM 模型
 │   ├── schemas/            # Pydantic 模型
-│   ├── services/           # 业务服务（审批、项目、供应商、成本、报表…）
+│   ├── services/           # 业务服务（审批、客户、合同、项目、供应商、成本、报表…）
 │   ├── workflow/           # 审批引擎与流程定义
-│   ├── tasks/              # Celery 异步任务
+│   ├── tasks/              # Celery 异步任务（含客户休眠、合同到期/待办、成本逾期）
 │   ├── main.py             # 应用入口、中间件、健康检查、指标
 │   └── celery_app.py       # Celery 与 beat 调度
 ├── migrations/             # Alembic 迁移
 ├── scripts/
-│   ├── seed.py             # 演示数据初始化（--reset 重建）
-│   ├── clear_demo.py       # 仅清理 DEMO 租户（默认预演，--yes 执行）
 │   ├── create_super_admin.py # 幂等创建超级管理员（默认不重置密码）
 │   ├── minio_storage.py    # bucket 初始化、对象备份与恢复
 │   └── backup.sh           # 数据库 + 对象存储备份
@@ -105,12 +105,15 @@ EOMS_STORAGE_BACKEND=local
 EOMS_RLS_ENABLED=false        # SQLite 不支持 RLS
 ```
 
-初始化演示数据并启动：
+初始化超级管理员并启动：
 
 ```bash
-python scripts/seed.py --reset
+alembic upgrade head
+python scripts/create_super_admin.py --company-code EOMS --company-name "公司名称" --username admin
 uvicorn app.main:app --host 127.0.0.1 --port 8011 --reload
 ```
+
+系统不预置任何演示数据、演示账号或默认密码，创建超级管理员时会按提示交互输入强密码。
 
 - Swagger：<http://127.0.0.1:8011/docs>
 - 健康检查：`/healthz`（存活）、`/readyz`（依赖就绪）、`/metrics`（Prometheus）
@@ -131,43 +134,17 @@ npm run dev
 npm run build   # 产物在 web/dist
 ```
 
-### 4.4 演示账号
+### 4.4 初始化超级管理员
 
-统一密码：**`Eoms@2026`**（`admin` 首次登录强制改密）。
-
-| 账号 | 角色 | 数据域 | 说明 |
-| --- | --- | --- | --- |
-| `admin` | ADMIN | ALL | 超级管理员，首登强制改密 |
-| `director` | DIRECTOR | ALL | 董事，全局查看与终审 |
-| `manager` | MANAGER | DEPT_TREE | 总经理/经理，审批第二节点 |
-| `leader` | DEPT_LEADER | DEPT | 部门负责人，审批第一节点 |
-| `pm` | PM | PROJECT | 项目经理，项目全流程 |
-| `finance` | FINANCE | COMPANY | 财务专员，付款/成本/报表 |
-| `purchase` | PURCHASE | COMPANY | 采购专员，供应商/合同 |
-| `auditor` | AUDITOR | COMPANY | 审计，全公司审计与追溯 |
-| `employee` | EMPLOYEE | SELF | 普通员工，报销/请假/发文 |
-
-> `seed.py` 使用固定演示数据，可通过 `--no-snapshot` 跳过报表快照生成；`--reset` 会删除全库数据，在 `EOMS_ENV=prod` 下会被拒绝。不要用它清理演示数据。
-
-### 4.5 清理演示数据与创建超级管理员
-
-两个脚本要求数据库已完成 Alembic 迁移，不会自动建表。执行清理前必须先备份数据库和对象存储。
+系统不包含任何演示数据、默认账号或默认密码。数据库完成迁移后，使用 `scripts/create_super_admin.py` 幂等创建公司、根部门、内置角色、权限点和首个超级管理员：
 
 **Windows 本地**
 
 ```powershell
-# 先迁移，再预演；预演不会删除任何数据
 .venv\Scripts\python.exe -m alembic upgrade head
-.venv\Scripts\python.exe scripts\clear_demo.py
 
-# 确认预演结果后执行；该操作不可撤销
-.venv\Scripts\python.exe scripts\clear_demo.py --yes
-
-# 仅清理数据库和缓存，保留附件对象
-.venv\Scripts\python.exe scripts\clear_demo.py --yes --keep-files
-
-# 在空业务库中创建公司、根部门和超级管理员，按提示输入密码
-.venv\Scripts\python.exe scripts\create_super_admin.py --company-code EOMS --company-name "示例公司" --username admin
+# 按提示输入强密码；可重复执行，已有账号默认不修改原密码
+.venv\Scripts\python.exe scripts\create_super_admin.py --company-code EOMS --company-name "公司名称" --username admin
 
 # 仅重置已有账号密码时显式添加
 .venv\Scripts\python.exe scripts\create_super_admin.py --company-code EOMS --username admin --reset-password
@@ -176,26 +153,20 @@ npm run build   # 产物在 web/dist
 **Docker Compose**
 
 ```bash
-# 容器启动时通常已完成迁移；也可显式确认
 docker compose exec api alembic upgrade head
-
-# 默认预演，确认后再加 --yes
-docker compose exec api python scripts/clear_demo.py
-docker compose exec api python scripts/clear_demo.py --yes
 
 # 不要添加 -T，否则无法交互输入密码
 docker compose exec api python scripts/create_super_admin.py \
-  --company-code EOMS --company-name "示例公司" --username admin
+  --company-code EOMS --company-name "公司名称" --username admin
 ```
 
 安全规则：
 
-- `clear_demo.py` 只删除公司编码为 `DEMO` 的租户数据，保留全局权限、内置角色、系统参数和其他公司；共享附件对象不会被删除。数据库提交后才删除附件，附件删除失败不会回滚数据库，需按日志检查并清理残留对象。
-- `create_super_admin.py` 会补齐权限、内置角色及缺失授权，可重复执行。已有账号默认只补齐超级管理员标志、启用状态和 `ADMIN` 角色，不修改原密码。
+- `create_super_admin.py` 会调用 `app/services/iam/bootstrap.py` 补齐权限点、14 个内置角色、菜单与流程定义种子及缺失授权，可重复执行；已有账号默认只补齐超级管理员标志、启用状态和 `ADMIN` 角色，不修改原密码。
 - 新账号或 `--reset-password` 需要密码；默认最少 8 位，包含大写字母、小写字母、数字、特殊字符中的至少三类，且不能包含用户名。密码通过交互输入或 `EOMS_ADMIN_PASSWORD` 环境变量提供，不要放在命令行参数中。
-- 如果演示租户已有 `admin`，必须先清理 DEMO 或改用其他用户名，再为正式公司创建 `admin`；脚本禁止跨公司接管已有用户名。
+- 脚本禁止跨公司接管已有用户名；如用户名已被其他公司占用，请更换用户名后重试。
 
-完整流程、非交互初始化和回滚说明见 [`docs/部署文档.md`](docs/部署文档.md#45-初始化数据)。
+完整流程、非交互初始化和回滚说明见 [`docs/部署文档.md`](docs/部署文档.md#45-初始化超级管理员)。
 
 ## 5. 数据库迁移
 
@@ -210,15 +181,18 @@ alembic downgrade -1                 # 回退一版
 ## 6. 测试与质量
 
 ```bash
-pytest                                   # 全量接口测试
-pytest --cov=app --cov-report=term       # 覆盖率（当前 82%）
+pytest                                   # 全量接口测试（当前 169 项）
+pytest --cov=app --cov-report=term       # 覆盖率（CI 阈值 80%）
 pytest tests/test_03_scope.py -q         # 数据域/越权专项
+pytest tests/test_16_v11_crm_contract_finance.py -q  # CRM/合同中心/财务专项（18 项）
 ruff check .                             # 静态检查
 ruff format --check .                    # 格式检查（如启用）
 mypy app                                 # 类型检查
 ```
 
-测试基座 `tests/conftest.py` 会自动创建独立临时 SQLite、执行 `seed(reset=True)`，不会污染本地数据。
+测试基座 `tests/conftest.py` 会自动创建独立临时 SQLite，并由 `tests/support/seed_fixtures.py` 写入仅用于回归测试的固定数据，不会污染本地数据或生产库。
+
+数据库迁移当前 head 为 `e1f2a3b4c5d6`（V1.6 原编号/资质多文件迁移，基于 `d9e4f2a6b8c1` 的 CRM/合同中心/应收应付增量）；`alembic upgrade head` 会自动按序执行。
 
 ## 7. Docker 部署
 
@@ -235,7 +209,7 @@ sudo bash deploy/install.sh
 1. 安装 Docker Engine、Buildx 与 Compose v2（`--cn-mirror` 使用国内软件源与镜像加速）；
 2. 生成 `.env` 并随机生成数据库、MinIO、Grafana、JWT、AES 全部密钥，权限 `600`；
 3. 构建镜像并启动 `db / redis / minio / api / worker / beat / nginx`（默认含监控组件）；
-4. 等待 `/healthz` 通过，首次部署自动初始化演示数据；
+4. 等待 `/healthz` 通过，系统不写入任何演示数据；首次登录前需按提示初始化超级管理员；
 5. 安装 `eoms` 运维命令，日常启停、升级、备份、日志一条命令完成。
 
 常用参数：
@@ -245,7 +219,6 @@ sudo bash deploy/install.sh
 | `--port 8080` | 修改对外端口（默认 80） |
 | `--domain eoms.example.com` | 使用域名访问 |
 | `--origin https://eoms.example.com` | 由外部网关终止 TLS，自动启用安全 Cookie |
-| `--seed` / `--no-seed` | 强制 / 禁止初始化演示数据 |
 | `--minimal` | 不启动 Prometheus/Grafana/Loki/Promtail，降低资源占用 |
 | `--cn-mirror` | 国内网络加速（Docker、pip、npm） |
 | `--skip-docker-install` | 已自行安装 Docker 时跳过安装；与 `--cn-mirror` 同用时仍配置镜像加速 |
@@ -279,19 +252,21 @@ sudo bash deploy/install.sh --minimal
 >
 > V1.2.8 起，部署前会检查 HTTP、Prometheus 与 Grafana 端口冲突；监控端口可在 `.env` 中通过 `PROMETHEUS_PORT`、`GRAFANA_PORT` 调整。
 >
-> V1.2.9 起，营收报表严格按所选期间/项目/客户维度分组，兼容 PostgreSQL 的严格分组校验，修复演示数据初始化与报表快照生成时的 `GroupingError`。
+> V1.2.9 起，营收报表严格按所选期间/项目/客户维度分组，兼容 PostgreSQL 的严格分组校验，修复测试基座数据初始化与报表快照生成时的 `GroupingError`。
 >
 > V1.2.10 起，刷新与登出接口兼容空请求体，前端刷新/登出统一发送 `{}`；仅刷新接口 401 会判定登录过期，422、5xx 与网络异常保留会话并提示“会话刷新失败”，同时消除并发认证失败的重复跳转与提示。
 >
 > V1.2.11 修复幂等中间件重建响应时覆盖同名 `Set-Cookie` 的问题。旧版登录请求经过幂等中间件后只写入 `eoms_csrf`，导致浏览器沿用旧 Access/Refresh Token 并立即掉线；认证接口现已跳过业务幂等，登录、刷新和登出会完整返回全部会话 Cookie 指令。
 >
-> V1.3.0 新增 `clear_demo.py` 与 `create_super_admin.py`：前者只清理 `DEMO` 租户且默认预演，后者幂等创建超级管理员且默认不修改已有密码。
+> V1.3.0 新增 `create_super_admin.py`，幂等创建超级管理员且默认不修改已有密码；旧版演示租户清理脚本已在 V1.6.0 移除。
 >
 > V1.3.1 修复登录时用户名或密码错误没有提示的问题；登录接口现在显示“用户名或者密码错误，请重新输入或者联系管理员”，其他接口的会话过期处理保持不变。
 >
 > V1.4.0 统一东研智联公司 Logo 与“东研智联科技企业运营管理系统”名称，登录页左侧升级为公司简介和四大业务图文展示。
 >
 > V1.4.1 将登录页“数字化与智能化技术服务企业”标题改为单行显示，并提高四张业务图片高度。
+>
+> V1.6.0 新增合同“原合同编号”、项目“原项目编号”字段；供应商资质证照支持任意类型多文件上传；所有操作（含登录、登录失败、登出）写入系统审计日志；增强旧浏览器兼容性与系统稳定性；彻底移除演示数据、演示账号及演示脚本。同时集成 V1.1 增量：CRM 客户管理、统一合同中心、应收/应付与核销、5 个扩展报表（共 12 类）、`CUSTOMER` 数据域与 5 个新增角色、合同/客户变更/交接流程；升级时需执行迁移并重启 `worker`/`beat`。
 
 ### 7.2 手动部署
 
@@ -332,11 +307,11 @@ docker compose ps
 sudo bash deploy/install.sh --skip-docker-install --cn-mirror
 ```
 
-首次启动可选初始化演示数据：
+首次启动后初始化超级管理员（系统不写入演示数据）：
 
 ```bash
-docker compose run --rm api python scripts/seed.py
-# 或在 .env 中设置 EOMS_SEED_ON_START=true 后重启 api（仅首次）
+docker compose exec api python scripts/create_super_admin.py \
+  --company-code EOMS --company-name "公司名称" --username admin
 ```
 
 访问：<http://localhost>（`HTTP_PORT` 可改）。
@@ -379,7 +354,6 @@ eoms update          # 备份 + 拉取代码 + 重建 + 滚动启动
 eoms backup          # 数据库 + 对象存储备份
 eoms restore backups/eoms-20260101-020000.tar.gz
 eoms monitoring enable|disable|status
-eoms seed            # 初始化演示数据
 eoms doctor          # 环境诊断
 ```
 
@@ -455,7 +429,7 @@ docker compose restart api worker beat
 2. `pytest --cov=app`（覆盖率阈值 80%）
 3. 前端 `npm ci && npm run build`
 4. 构建后端与前端镜像
-5. 在 PostgreSQL 服务上执行 `alembic upgrade head`（并校验模型与迁移一致），随后执行演示数据初始化与报表快照生成
+5. 在 PostgreSQL 服务上执行 `alembic upgrade head`（并校验模型与迁移一致），随后运行 `create_super_admin.py` 校验权限引导与报表快照生成
 6. 构建后端/前端镜像，以 Docker 容器连接 PostgreSQL + Redis 启动 API，冒烟检查 `/healthz`、`/readyz`、验证码与 OpenAPI
 
 ## 12. 常见问题
@@ -472,12 +446,13 @@ docker compose restart api worker beat
 | 刷新或登出返回 422 `Field required` | 使用 V1.2.10 或更新版本；旧版前端发送空请求体与后端 DTO 不兼容 | 重建前后端；刷新与登出应发送 `{}`，新后端也兼容完全省略请求体 |
 | 写操作返回 403「CSRF 校验失败」 | 前端需带 `X-CSRF-Token`（值取自 `eoms_csrf` Cookie）；跨域部署检查 CORS 是否放行该请求头 |
 | HTTPS 下登录后立即掉线 | 确认 `EOMS_COOKIE_SECURE=true` 且反代透传 `X-Forwarded-Proto`，Cookie 未被浏览器丢弃 |
-| 演示数据错乱 | 不要执行 `seed.py --reset`；先备份，再运行 `python scripts/clear_demo.py` 预演，确认仅包含 DEMO 租户后添加 `--yes` 执行。其他公司、全局权限、内置角色和系统参数会保留 |
+| 数据异常 | 系统不提供演示数据初始化/清理脚本；请先备份数据库与对象存储，再通过审计日志与数据库排查。不要在生产库执行任何重置操作 |
 | 空业务库无法登录 | 完成 `alembic upgrade head` 后运行 `python scripts/create_super_admin.py --company-code EOMS --company-name "公司名称" --username admin`，按提示输入强密码 |
-| `eoms seed` 或报表快照报 `GroupingError`、`project_id must appear in the GROUP BY clause` | 使用 V1.2.9 或更新版本并重建后端服务；修复后重新执行 `eoms seed --yes`，无需数据库迁移 |
 | Docker 构建提示 `files.pythonhosted.org` 读取超时 | 使用 V1.2.2 或更新版本的 Dockerfile；国内服务器执行 `sudo bash deploy/install.sh --skip-docker-install --cn-mirror` |
 | 启动时拉取 `minio/mc` 等镜像提示超时、denied 或 manifest unknown | 使用 V1.2.7 或更新版本；初始化与备份恢复已改用 `eoms-api` 内置 SDK，只需拉取 MinIO 服务镜像。执行 `sudo bash deploy/install.sh --skip-docker-install --cn-mirror` |
 | 启动时报 `address already in use` | HTTP 或监控端口被其他应用占用 | HTTP 端口使用 `--port N`；在 `.env` 修改 `PROMETHEUS_PORT`、`GRAFANA_PORT`，并同步 `GRAFANA_ROOT_URL` 后重试。不需要监控时可加 `--minimal` |
+| 升级后找不到应收/应付/核销页面入口 | 当前左侧菜单未预置这三个页面，仅配置了路由（需 `finance:view`） | 直接访问 `/finance/receivables`、`/finance/payables`、`/finance/settlements`，或通过收款/付款管理、核销记录页跳转按钮及收款/付款表单中的核销对象选择进入；并确认账号具备对应权限 |
+| 升级后客户/合同审批或定时任务不生效 | 迁移未完成、权限种子未补齐或 worker/beat 未加载新任务 | 执行 `alembic upgrade head` 至 `e1f2a3b4c5d6`，重新运行 `create_super_admin.py` 补齐权限与流程种子，并重启 `api`、`worker`、`beat` |
 
 ## 13. 版本维护
 

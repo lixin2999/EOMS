@@ -6,21 +6,25 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.response import ok
 from app.api.serializers import to_dict
 from app.core.deps import CurrentUser, DbSession, Scope, require_permission
 from app.core.pagination import PageParams
+from app.models.finance import Settlement
 from app.models.iam import User
+from app.models.platform import Customer
 from app.models.project import Project
 from app.models.vendor import Contract, Vendor
 from app.schemas.common import (
     BudgetIn,
+    PayableIn,
     PayIn,
     PaymentIn,
     PeriodIn,
     ReceiptIn,
+    ReceivableIn,
     RevenueIn,
     ReverseIn,
 )
@@ -28,10 +32,12 @@ from app.services.cost import accounts as account_service
 from app.services.cost import budget as budget_service
 from app.services.cost import budget_admin as budget_admin_service
 from app.services.cost import cost as cost_service
+from app.services.cost import payable as payable_service
 from app.services.cost import payment as payment_service
 from app.services.cost import pending as pending_service
 from app.services.cost import period as period_service
 from app.services.cost import receipt as receipt_service
+from app.services.cost import receivable as receivable_service
 from app.services.cost import revenue as revenue_service
 from app.services.report import pnl as pnl_service
 
@@ -44,6 +50,8 @@ RECEIPT = Depends(require_permission("finance:receipt"))
 REVENUE = Depends(require_permission("finance:revenue"))
 BUDGET = Depends(require_permission("finance:budget"))
 PERIOD = Depends(require_permission("finance:period"))
+RECEIVABLE = Depends(require_permission("finance:receivable:manage"))
+PAYABLE = Depends(require_permission("finance:payable:manage"))
 
 
 # ------------------------------------------------------------------ 序列化辅助
@@ -77,6 +85,14 @@ def _contracts(db, contract_ids: Iterable[int | None]) -> dict[int, str]:
         return {}
     rows = db.execute(select(Contract.id, Contract.no).where(Contract.id.in_(ids))).all()
     return {int(cid): no for cid, no in rows}
+
+
+def _customers(db, customer_ids: Iterable[int | None]) -> dict[int, str]:
+    ids = {int(item) for item in customer_ids if item}
+    if not ids:
+        return {}
+    rows = db.execute(select(Customer.id, Customer.name).where(Customer.id.in_(ids))).all()
+    return {int(cid): name for cid, name in rows}
 
 
 def _with_project(data: dict, project_id: int | None, projects: dict[int, str]) -> dict:
@@ -220,13 +236,22 @@ def list_receipts(
     ctx: Scope,
     params: PageParams = Depends(),
     project_id: int | None = None,
+    customer_id: int | None = None,
+    contract_id: int | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
 ) -> dict:
     from app.utils.datetime import to_date
 
     result = receipt_service.list_receipts(
-        db, ctx, params, project_id=project_id, date_from=to_date(date_from), date_to=to_date(date_to)
+        db,
+        ctx,
+        params,
+        project_id=project_id,
+        customer_id=customer_id,
+        contract_id=contract_id,
+        date_from=to_date(date_from),
+        date_to=to_date(date_to),
     )
     projects = _projects(db, (item.project_id for item in result["items"]))
     items = [_with_project(to_dict(row), row.project_id, projects) for row in result["items"]]
@@ -305,6 +330,166 @@ def confirm_revenue(revenue_id: int, db: DbSession, user: CurrentUser, ctx: Scop
 def cancel_revenue(revenue_id: int, db: DbSession, user: CurrentUser, ctx: Scope) -> dict:
     row = revenue_service.cancel_revenue(db, user, ctx, revenue_id)
     return ok(to_dict(row), "计收已取消并冲销")
+
+
+# ------------------------------------------------------------------ 应收 / 应付 / 核销
+@router.get("/receivables", summary="应收账款列表", dependencies=[VIEW])
+def list_receivables(
+    db: DbSession,
+    ctx: Scope,
+    params: PageParams = Depends(),
+    customer_id: int | None = None,
+    contract_id: int | None = None,
+    project_id: int | None = None,
+    status: str | None = None,
+) -> dict:
+    result = receivable_service.list_receivables(
+        db,
+        ctx,
+        params,
+        customer_id=customer_id,
+        contract_id=contract_id,
+        project_id=project_id,
+        status=status,
+    )
+    projects = _projects(db, (item.project_id for item in result["items"]))
+    customers = _customers(db, (item.customer_id for item in result["items"]))
+    contracts = _contracts(db, (item.contract_id for item in result["items"]))
+    items = []
+    for row in result["items"]:
+        data = _with_project(to_dict(row), row.project_id, projects)
+        data["customer_name"] = customers.get(row.customer_id or 0, "")
+        data["contract_no"] = contracts.get(row.contract_id or 0, "")
+        open_amount = Decimal(str(row.amount or 0)) - Decimal(str(row.received_amount or 0))
+        data["open_amount"] = float(max(open_amount, Decimal("0")))
+        items.append(data)
+    return ok(
+        {
+            "items": items,
+            "total": result["total"],
+            "page": result["page"],
+            "page_size": result["page_size"],
+        }
+    )
+
+
+@router.post("/receivables", summary="新增应收单", dependencies=[RECEIVABLE])
+def create_receivable(payload: ReceivableIn, db: DbSession, user: CurrentUser, ctx: Scope) -> dict:
+    row = receivable_service.create_receivable(db, user, ctx, payload.model_dump(exclude_unset=True))
+    return ok(to_dict(row), "应收单已创建")
+
+
+@router.get("/receivables/{receivable_id}", summary="应收单详情", dependencies=[VIEW])
+def get_receivable(receivable_id: int, db: DbSession, ctx: Scope) -> dict:
+    row = receivable_service.get_receivable(db, ctx, receivable_id)
+    data = _with_project(to_dict(row), row.project_id, _projects(db, [row.project_id]))
+    data["customer_name"] = _customers(db, [row.customer_id] if row.customer_id else []).get(
+        row.customer_id or 0, ""
+    )
+    data["contract_no"] = _contracts(db, [row.contract_id] if row.contract_id else []).get(
+        row.contract_id or 0, ""
+    )
+    open_amount = Decimal(str(row.amount or 0)) - Decimal(str(row.received_amount or 0))
+    data["open_amount"] = float(max(open_amount, Decimal("0")))
+    return ok(data)
+
+
+@router.get("/payables", summary="应付账款列表", dependencies=[VIEW])
+def list_payables(
+    db: DbSession,
+    ctx: Scope,
+    params: PageParams = Depends(),
+    vendor_id: int | None = None,
+    contract_id: int | None = None,
+    project_id: int | None = None,
+    status: str | None = None,
+) -> dict:
+    result = payable_service.list_payables(
+        db,
+        ctx,
+        params,
+        vendor_id=vendor_id,
+        contract_id=contract_id,
+        project_id=project_id,
+        status=status,
+    )
+    projects = _projects(db, (item.project_id for item in result["items"]))
+    vendors = _vendors(db, (item.vendor_id for item in result["items"]))
+    contracts = _contracts(db, (item.contract_id for item in result["items"]))
+    items = []
+    for row in result["items"]:
+        data = _with_project(to_dict(row), row.project_id, projects)
+        data["vendor_name"] = vendors.get(row.vendor_id or 0, "")
+        data["contract_no"] = contracts.get(row.contract_id or 0, "")
+        open_amount = Decimal(str(row.amount or 0)) - Decimal(str(row.paid_amount or 0))
+        data["open_amount"] = float(max(open_amount, Decimal("0")))
+        items.append(data)
+    return ok(
+        {
+            "items": items,
+            "total": result["total"],
+            "page": result["page"],
+            "page_size": result["page_size"],
+        }
+    )
+
+
+@router.post("/payables", summary="新增应付单", dependencies=[PAYABLE])
+def create_payable(payload: PayableIn, db: DbSession, user: CurrentUser, ctx: Scope) -> dict:
+    row = payable_service.create_payable(db, user, ctx, payload.model_dump(exclude_unset=True))
+    return ok(to_dict(row), "应付单已创建")
+
+
+@router.get("/payables/{payable_id}", summary="应付单详情", dependencies=[VIEW])
+def get_payable(payable_id: int, db: DbSession, ctx: Scope) -> dict:
+    row = payable_service.get_payable(db, ctx, payable_id)
+    data = _with_project(to_dict(row), row.project_id, _projects(db, [row.project_id]))
+    data["vendor_name"] = _vendors(db, [row.vendor_id] if row.vendor_id else []).get(
+        row.vendor_id or 0, ""
+    )
+    data["contract_no"] = _contracts(db, [row.contract_id] if row.contract_id else []).get(
+        row.contract_id or 0, ""
+    )
+    open_amount = Decimal(str(row.amount or 0)) - Decimal(str(row.paid_amount or 0))
+    data["open_amount"] = float(max(open_amount, Decimal("0")))
+    return ok(data)
+
+
+@router.get("/settlements", summary="收付款核销明细", dependencies=[VIEW])
+def list_settlements(
+    db: DbSession,
+    ctx: Scope,
+    params: PageParams = Depends(),
+    biz_type: str | None = None,
+    source_id: int | None = None,
+    target_id: int | None = None,
+) -> dict:
+    stmt = select(Settlement).where(Settlement.company_id == ctx.company_id)
+    if biz_type:
+        stmt = stmt.where(Settlement.biz_type == biz_type)
+    if source_id:
+        stmt = stmt.where(Settlement.source_id == source_id)
+    if target_id:
+        stmt = stmt.where(Settlement.target_id == target_id)
+    stmt = stmt.order_by(Settlement.id.desc())
+    total = int(
+        db.execute(select(func.count()).select_from(stmt.order_by(None).subquery())).scalar_one()
+    )
+    rows = list(db.execute(stmt.limit(params.page_size).offset(params.offset)).scalars().all())
+    names = _names(db, (row.operator_id for row in rows))
+    items = []
+    for row in rows:
+        data = to_dict(row)
+        data["operator_name"] = names.get(row.operator_id or 0, "")
+        items.append(data)
+    return ok(
+        {
+            "items": items,
+            "total": total,
+            "page": params.page,
+            "page_size": params.page_size,
+        }
+    )
 
 
 # ------------------------------------------------------------------ 预算

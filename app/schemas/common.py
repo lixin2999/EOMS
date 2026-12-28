@@ -141,6 +141,7 @@ class WorkflowDefinitionIn(InModel):
 # ------------------------------------------------------------------ 项目
 class ProjectIn(InModel):
     name: str = Field(min_length=1, max_length=255)
+    original_no: str | None = Field(default=None, max_length=64)
     type: str = "OTHER"
     customer_id: int | None = None
     manager_id: int | None = None
@@ -156,6 +157,7 @@ class ProjectIn(InModel):
 
 class ProjectUpdateIn(InModel):
     name: str | None = None
+    original_no: str | None = Field(default=None, max_length=64)
     type: str | None = None
     customer_id: int | None = None
     manager_id: int | None = None
@@ -172,6 +174,7 @@ class ProjectUpdateIn(InModel):
 class InitiationIn(InModel):
     project_id: int | None = None
     name: str | None = None
+    original_no: str | None = Field(default=None, max_length=64)
     type: str = "OTHER"
     manager_id: int | None = None
     budget_amount: Decimal | None = None
@@ -326,6 +329,7 @@ class LicenseIn(InModel):
     name: str = Field(min_length=1, max_length=128)
     no: str | None = None
     file_id: int | None = None
+    file_ids: list[int] | None = None
     valid_from: date | None = None
     valid_to: date | None = None
 
@@ -359,18 +363,31 @@ class BlacklistIn(InModel):
 
 
 class ContractIn(InModel):
-    vendor_id: int
+    vendor_id: int | None = None
+    customer_id: int | None = None
+    category: str = "PURCHASE"
     project_id: int | None = None
+    main_project_id: int | None = None
     name: str = Field(min_length=1, max_length=255)
+    original_no: str | None = Field(default=None, max_length=64)
     amount: Decimal = Decimal("0")
+    amount_excl_tax: Decimal | None = None
+    tax_rate: Decimal | None = None
     currency: str = "CNY"
     sign_date: date | None = None
     start_date: date | None = None
     end_date: date | None = None
+    effective_date: date | None = None
+    expiry_date: date | None = None
+    owner_user_id: int | None = None
     pay_terms: list[dict[str, Any]] = Field(default_factory=list)
+    payment_plans: list[dict[str, Any]] = Field(default_factory=list)
+    parties: list[dict[str, Any]] = Field(default_factory=list)
+    projects: list[dict[str, Any]] = Field(default_factory=list)
     file_id: int | None = None
     remark: str | None = None
     activate: bool = False
+    submit: bool = False
     version: int | None = None
 
 
@@ -400,6 +417,7 @@ class PaymentIn(InModel):
     project_id: int
     vendor_id: int | None = None
     contract_id: int | None = None
+    payable_id: int | None = None
     expense_id: int | None = None
     amount: Decimal
     currency: str = "CNY"
@@ -419,6 +437,7 @@ class ReceiptIn(InModel):
     project_id: int
     customer_id: int | None = None
     contract_id: int | None = None
+    receivable_id: int | None = None
     amount: Decimal
     currency: str = "CNY"
     receipt_date: date | None = None
@@ -520,6 +539,188 @@ class CustomerIn(InModel):
     email: str | None = None
     address: str | None = None
     status: str = "ACTIVE"
+
+
+# ------------------------------------------------------------------ CRM
+class CustomerProfileIn(InModel):
+    name: str = Field(min_length=1, max_length=128)
+    short_name: str | None = Field(default=None, max_length=128)
+    type: str = "ENTERPRISE"
+    industry: str | None = Field(default=None, max_length=64)
+    scale: str | None = Field(default=None, max_length=32)
+    tax_no: str | None = Field(default=None, max_length=64)
+    reg_address: str | None = Field(default=None, max_length=255)
+    website: str | None = Field(default=None, max_length=255)
+    source: str | None = Field(default=None, max_length=64)
+    level: str = "B"
+    status: str = "ACTIVE"
+    owner_user_id: int | None = None
+    dept_id: int | None = None
+    credit_limit: Decimal | None = None
+    payment_term_days: int | None = Field(default=None, ge=0, le=3650)
+    intro: str | None = Field(default=None, max_length=2000)
+    contact: str | None = Field(default=None, max_length=64)
+    phone: str | None = None
+    email: str | None = Field(default=None, max_length=128)
+    address: str | None = Field(default=None, max_length=255)
+    tags: list[str] = Field(default_factory=list)
+    change_reason: str | None = Field(default=None, max_length=500)
+    version: int | None = None
+
+
+class CustomerChangeIn(InModel):
+    changes: dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field(min_length=2, max_length=500)
+
+
+class CustomerContactIn(InModel):
+    name: str = Field(min_length=1, max_length=64)
+    title: str | None = Field(default=None, max_length=64)
+    phone: str | None = None
+    email: str | None = None
+    wechat: str | None = Field(default=None, max_length=64)
+    is_primary: bool = False
+    status: str = "ACTIVE"
+    remark: str | None = Field(default=None, max_length=500)
+
+
+class CustomerFollowIn(InModel):
+    contact_id: int | None = None
+    way: str = "VISIT"
+    content: str = Field(min_length=1, max_length=2000)
+    follow_at: datetime | None = None
+    next_follow_at: datetime | None = None
+    attachments: list[int] = Field(default_factory=list)
+
+
+class CustomerTagIn(InModel):
+    name: str = Field(min_length=1, max_length=64)
+    type: str = "CUSTOM"
+
+
+class CustomerHandoverIn(InModel):
+    to_user_id: int
+    reason: str = Field(default="", max_length=500)
+    handover: dict[str, Any] = Field(default_factory=dict)
+
+
+class CustomerBlacklistIn(InModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class CustomerLeadIn(InModel):
+    name: str = Field(min_length=1, max_length=255)
+    customer_id: int | None = None
+    source: str | None = Field(default=None, max_length=64)
+    owner_user_id: int | None = None
+    stage: str = "NEW"
+    amount_est: Decimal = Decimal("0")
+    expect_date: date | None = None
+
+
+class CustomerLeadUpdateIn(InModel):
+    name: str | None = None
+    customer_id: int | None = None
+    source: str | None = None
+    owner_user_id: int | None = None
+    stage: str | None = None
+    amount_est: Decimal | None = None
+    expect_date: date | None = None
+    lost_reason: str | None = None
+    version: int | None = None
+
+
+class OpportunityIn(InModel):
+    lead_id: int | None = None
+    customer_id: int | None = None
+    name: str = Field(min_length=1, max_length=255)
+    amount_est: Decimal = Decimal("0")
+    win_rate: int = Field(default=0, ge=0, le=100)
+    stage: str = "NEW"
+    competitor: str | None = Field(default=None, max_length=255)
+    bid_file_id: int | None = None
+    owner_user_id: int | None = None
+    expect_date: date | None = None
+
+
+class OpportunityUpdateIn(InModel):
+    customer_id: int | None = None
+    name: str | None = None
+    amount_est: Decimal | None = None
+    win_rate: int | None = Field(default=None, ge=0, le=100)
+    stage: str | None = None
+    competitor: str | None = None
+    bid_file_id: int | None = None
+    owner_user_id: int | None = None
+    expect_date: date | None = None
+    lost_reason: str | None = None
+    version: int | None = None
+
+
+class OpportunityConvertIn(InModel):
+    project_name: str | None = None
+    manager_id: int | None = None
+    dept_id: int | None = None
+    type: str | None = None
+    plan_start: date | None = None
+    plan_end: date | None = None
+    budget_amount: Decimal | None = None
+    contract_amount: Decimal | None = None
+    description: str | None = None
+
+
+class ContractChangeIn(InModel):
+    type: str = "CLAUSE"
+    after: dict[str, Any] = Field(default_factory=dict)
+    reason: str = Field(min_length=2, max_length=1000)
+    effective_date: date | None = None
+    submit: bool = True
+
+
+class ContractAttachmentIn(InModel):
+    type: str = "正本"
+    file_id: int
+    version: int = 1
+
+
+class ContractProjectIn(InModel):
+    project_id: int
+    is_main: bool = False
+    amount_allocated: Decimal = Decimal("0")
+    remark: str | None = None
+
+
+class ContractSealIn(InModel):
+    seal_status: str = "SEALED"
+    remark: str | None = None
+
+
+class ReceivableIn(InModel):
+    project_id: int | None = None
+    customer_id: int
+    contract_id: int | None = None
+    amount: Decimal
+    due_date: date | None = None
+    currency: str = "CNY"
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class PayableIn(InModel):
+    project_id: int | None = None
+    vendor_id: int
+    contract_id: int | None = None
+    amount: Decimal
+    due_date: date | None = None
+    currency: str = "CNY"
+    remark: str | None = Field(default=None, max_length=1000)
+
+
+class SettleIn(InModel):
+    receivable_id: int | None = None
+    payable_id: int | None = None
+    amount: Decimal
+    settle_date: date | None = None
+    remark: str | None = Field(default=None, max_length=255)
 
 
 # ------------------------------------------------------------------ 通知

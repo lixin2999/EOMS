@@ -23,6 +23,8 @@ celery_app = Celery(
         "app.tasks.vendor",
         "app.tasks.project",
         "app.tasks.cost",
+        "app.tasks.customer",
+        "app.tasks.contract",
     ],
 )
 
@@ -54,6 +56,18 @@ celery_app.conf.update(
         "contract-expiry": {
             "task": "eoms.vendor.contract_expiry",
             "schedule": crontab(hour=8, minute=10),
+        },
+        "contract-todo": {
+            "task": "eoms.contract.todo_scan",
+            "schedule": crontab(hour=8, minute=15),
+        },
+        "customer-dormant": {
+            "task": "eoms.customer.dormant_scan",
+            "schedule": crontab(hour=8, minute=20),
+        },
+        "cost-mark-overdue": {
+            "task": "eoms.cost.mark_overdue",
+            "schedule": crontab(hour=8, minute=40),
         },
         "budget-alert": {
             "task": "eoms.budget.scan_alerts",

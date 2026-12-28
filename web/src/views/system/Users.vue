@@ -183,7 +183,7 @@
           <el-switch v-model="form.first_login" />
           <span class="muted" style="margin-left: 10px">开启后用户首次登录必须修改密码</span>
         </el-form-item>
-        <el-alert type="info" :closable="false" title="新建用户默认密码建议使用统一演示密码 Eoms@2026，并要求首次登录改密。" />
+        <el-alert type="info" :closable="false" title="请为新建用户设置初始密码，并建议开启首次登录强制改密。" />
       </el-form>
       <template #footer>
         <div class="dialog-footer">

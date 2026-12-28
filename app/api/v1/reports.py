@@ -49,8 +49,18 @@ def get_snapshot(report_code: str, db: DbSession, ctx: Scope, period: str | None
 
 
 @router.post("/snapshots/generate", summary="生成当月报表快照", dependencies=[SNAPSHOT])
-def generate_snapshot(db: DbSession, ctx: Scope, period: str | None = None) -> dict:
+def generate_snapshot(
+    db: DbSession, user: CurrentUser, ctx: Scope, period: str | None = None
+) -> dict:
     result = report_service.generate_company_snapshots(db, ctx.company_id, period)
+    write_audit(
+        db,
+        user=user,
+        action="GENERATE_REPORT_SNAPSHOT",
+        target_type="REPORT",
+        target_id=0,
+        after={"period": result.get("period"), "count": result.get("count")},
+    )
     return ok(result, f"已生成 {result['count']} 张报表快照")
 
 

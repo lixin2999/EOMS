@@ -14,6 +14,7 @@ from app.models.finance import CostRecord, RevenueConfirm
 from app.models.iam import User
 from app.models.project import Project
 from app.services.common import company_code
+from app.services.cost import receivable
 from app.services.cost.ledger import record_cost, reverse_cost
 from app.services.iam.audit import snapshot, write_audit
 from app.services.project.project import get_project
@@ -114,6 +115,7 @@ def confirm_revenue(db: Session, user: User, ctx: ScopeContext, revenue_id: int)
         applicant_id=item.creator_id,
         source_no=item.no,
     )
+    receivable.create_from_revenue(db, item, user)
     write_audit(db, user=user, action="CONFIRM_REVENUE", target_type="REVENUE", target_id=item.id)
     return item
 
@@ -122,6 +124,7 @@ def cancel_revenue(db: Session, user: User, ctx: ScopeContext, revenue_id: int) 
     item = get_revenue(db, ctx, revenue_id)
     if item.status == RevenueStatus.CANCELED.value:
         return item
+    receivable.cancel_from_revenue(db, item)
     if item.status == RevenueStatus.CONFIRMED.value:
         records = db.execute(
             select(CostRecord).where(
@@ -188,6 +191,7 @@ def auto_from_acceptance(
         source_no=item.no,
         allow_pending=True,
     )
+    receivable.create_from_revenue(db, item)
     write_audit(
         db,
         user=None,

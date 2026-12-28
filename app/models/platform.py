@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import JSON, DateTime, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, IdMixin, TimestampMixin
+from app.db.base import Base, IdMixin, TimestampMixin, VersionMixin
+from app.models.enums import CustomerStatus
 from app.utils.datetime import now
 
 
@@ -64,18 +66,42 @@ class Outbox(Base, IdMixin):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
-class Customer(Base, IdMixin, TimestampMixin):
-    """客户主档（报表"客户"维度所需，文档报表章节引用）。"""
+class Customer(Base, IdMixin, TimestampMixin, VersionMixin):
+    """客户主档（CRM 模块，V1.1 增量版扩展）。
+
+    物理表名保留 ``sys_customer`` 以兼容既有报表/财务外键引用，字段按设计文档扩展。
+    """
 
     __tablename__ = "sys_customer"
-    __table_args__ = (UniqueConstraint("company_id", "name", name="uq_sys_customer_company_name"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "name", name="uq_sys_customer_company_name"),
+        UniqueConstraint("tax_no", name="uq_sys_customer_tax_no"),
+        Index("ix_sys_customer_owner_status", "owner_user_id", "status"),
+    )
 
     company_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    name: Mapped[str] = mapped_column(String(128), nullable=False)
     code: Mapped[str | None] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    short_name: Mapped[str | None] = mapped_column(String(128))
+    type: Mapped[str] = mapped_column(String(16), default="ENTERPRISE", nullable=False)
+    industry: Mapped[str | None] = mapped_column(String(64))
+    scale: Mapped[str | None] = mapped_column(String(32))
+    tax_no: Mapped[str | None] = mapped_column(String(64))
+    reg_address: Mapped[str | None] = mapped_column(String(255))
+    website: Mapped[str | None] = mapped_column(String(255))
+    source: Mapped[str | None] = mapped_column(String(64))
+    level: Mapped[str] = mapped_column(String(16), default="B", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default=CustomerStatus.ACTIVE.value, nullable=False)
+    owner_user_id: Mapped[int | None] = mapped_column(Integer)
+    dept_id: Mapped[int | None] = mapped_column(Integer)
+    credit_limit: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0, nullable=False)
+    payment_term_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    intro: Mapped[str | None] = mapped_column(String(2000))
+    # 兼容旧客户字段（联系人简写/电话/邮箱/地址）
     contact: Mapped[str | None] = mapped_column(String(64))
     phone_enc: Mapped[str | None] = mapped_column(Text)
+    phone_hash: Mapped[str | None] = mapped_column(String(64), index=True)
     email: Mapped[str | None] = mapped_column(String(128))
     address: Mapped[str | None] = mapped_column(String(255))
-    status: Mapped[str] = mapped_column(String(16), default="ACTIVE", nullable=False)
+    last_follow_at: Mapped[datetime | None] = mapped_column(DateTime)
     creator_id: Mapped[int | None] = mapped_column(Integer)

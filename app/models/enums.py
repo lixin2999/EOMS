@@ -21,6 +21,7 @@ class DataScope(StrEnum):
     DEPT_TREE = "DEPT_TREE"
     PROJECT = "PROJECT"
     SELF = "SELF"
+    CUSTOMER = "CUSTOMER"
 
 
 class PermissionType(StrEnum):
@@ -203,9 +204,93 @@ class VendorLevel(StrEnum):
 
 class ContractStatus(StrEnum):
     DRAFT = "DRAFT"
+    APPROVING = "APPROVING"
     ACTIVE = "ACTIVE"
+    SIGNED = "SIGNED"
+    EXECUTING = "EXECUTING"
+    CHANGING = "CHANGING"
     EXPIRED = "EXPIRED"
+    COMPLETED = "COMPLETED"
     TERMINATED = "TERMINATED"
+    ARCHIVED = "ARCHIVED"
+
+
+class ContractCategory(StrEnum):
+    SALE = "SALE"
+    PURCHASE = "PURCHASE"
+    FRAMEWORK = "FRAMEWORK"
+    LEASE = "LEASE"
+    LABOR = "LABOR"
+    OTHER = "OTHER"
+
+
+class PartyType(StrEnum):
+    CUSTOMER = "CUSTOMER"
+    VENDOR = "VENDOR"
+    OTHER = "OTHER"
+
+
+class PartyRole(StrEnum):
+    PARTY_A = "PARTY_A"
+    PARTY_B = "PARTY_B"
+    PARTY_C = "PARTY_C"
+
+
+class PayDirection(StrEnum):
+    RECEIVE = "RECEIVE"
+    PAY = "PAY"
+
+
+class PlanStatus(StrEnum):
+    UNPAID = "UNPAID"
+    PARTIAL = "PARTIAL"
+    PAID = "PAID"
+    OVERDUE = "OVERDUE"
+
+
+class ReceivableStatus(StrEnum):
+    OPEN = "OPEN"
+    PARTIAL = "PARTIAL"
+    SETTLED = "SETTLED"
+    OVERDUE = "OVERDUE"
+    CANCELED = "CANCELED"
+
+
+class PayableStatus(StrEnum):
+    OPEN = "OPEN"
+    PARTIAL = "PARTIAL"
+    SETTLED = "SETTLED"
+    OVERDUE = "OVERDUE"
+    CANCELED = "CANCELED"
+
+
+class CustomerType(StrEnum):
+    ENTERPRISE = "ENTERPRISE"
+    GOV = "GOV"
+    PERSON = "PERSON"
+
+
+class CustomerStatus(StrEnum):
+    LEAD = "LEAD"
+    ACTIVE = "ACTIVE"
+    DORMANT = "DORMANT"
+    BLACKLIST = "BLACKLIST"
+
+
+class CustomerLevel(StrEnum):
+    STRATEGY = "STRATEGY"
+    A = "A"
+    B = "B"
+    C = "C"
+
+
+class OpportunityStage(StrEnum):
+    NEW = "NEW"
+    QUALIFIED = "QUALIFIED"
+    OPPORTUNITY = "OPPORTUNITY"
+    QUOTED = "QUOTED"
+    WON = "WON"
+    LOST = "LOST"
 
 
 class BizType(StrEnum):
@@ -266,6 +351,11 @@ class ReportCode(StrEnum):
     PROJECT_PNL = "PROJECT_PNL"
     VENDOR_SPEND = "VENDOR_SPEND"
     APPROVAL_EFFICIENCY = "APPROVAL_EFFICIENCY"
+    CUSTOMER_REVENUE = "CUSTOMER_REVENUE"
+    RECEIVABLE_AGING = "RECEIVABLE_AGING"
+    CONTRACT_EXEC = "CONTRACT_EXEC"
+    CUSTOMER_CONCENTRATION = "CUSTOMER_CONCENTRATION"
+    SALES_FUNNEL = "SALES_FUNNEL"
 
 
 BIZ_TYPE_LABELS: dict[str, str] = {
@@ -276,6 +366,54 @@ BIZ_TYPE_LABELS: dict[str, str] = {
     "PROJECT_CHANGE": "项目变更",
     "PROJECT_ACCEPTANCE": "项目验收",
     "VENDOR_ONBOARD": "供应商准入",
+    "CONTRACT": "合同审批",
+    "CUSTOMER_CHANGE": "客户资料变更",
+    "HANDOVER": "客户交接",
+}
+
+CUSTOMER_STATUS_LABELS: dict[str, str] = {
+    "LEAD": "线索",
+    "ACTIVE": "活跃",
+    "DORMANT": "休眠",
+    "BLACKLIST": "黑名单",
+}
+
+CUSTOMER_LEVEL_LABELS: dict[str, str] = {
+    "STRATEGY": "战略客户",
+    "A": "A类",
+    "B": "B类",
+    "C": "C类",
+}
+
+CONTRACT_CATEGORY_LABELS: dict[str, str] = {
+    "SALE": "销售合同",
+    "PURCHASE": "采购合同",
+    "FRAMEWORK": "框架协议",
+    "LEASE": "租赁合同",
+    "LABOR": "劳务合同",
+    "OTHER": "其他合同",
+}
+
+CONTRACT_STATUS_LABELS: dict[str, str] = {
+    "DRAFT": "草稿",
+    "APPROVING": "审批中",
+    "ACTIVE": "执行中",
+    "SIGNED": "已签署",
+    "EXECUTING": "执行中",
+    "CHANGING": "变更中",
+    "EXPIRED": "已到期",
+    "COMPLETED": "已完成",
+    "TERMINATED": "已终止",
+    "ARCHIVED": "已归档",
+}
+
+OPPORTUNITY_STAGE_LABELS: dict[str, str] = {
+    "NEW": "新线索",
+    "QUALIFIED": "已验证",
+    "OPPORTUNITY": "商机",
+    "QUOTED": "已报价",
+    "WON": "赢单",
+    "LOST": "输单",
 }
 
 CATEGORY_LABELS: dict[str, str] = {

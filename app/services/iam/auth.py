@@ -152,27 +152,35 @@ def login(
     if user is None:
         verify_password(password, _DUMMY_HASH, username="dummy")
         _record_failure(username)
-        _write_login_log(db, None, username, ip, ua, False, "用户不存在")
+        _log_login_failure(db, None, username, ip, ua, "用户不存在")
         raise UnauthorizedError(_INVALID_CREDENTIALS_MESSAGE)
 
     if user.status != UserStatus.ACTIVE.value:
-        _write_login_log(db, user, user.username, ip, ua, False, "账号已停用")
+        _log_login_failure(db, user, user.username, ip, ua, "账号已停用")
         raise AppError("账号已停用，请联系管理员", ErrorCode.ACCOUNT_LOCKED, 403)
 
     company = db.get(Company, user.company_id)
     if company is None or company.status != "ACTIVE":
-        _write_login_log(db, user, user.username, ip, ua, False, "公司已停用")
+        _log_login_failure(db, user, user.username, ip, ua, "公司已停用")
         raise AppError("所属公司已停用，请联系管理员", ErrorCode.ACCOUNT_LOCKED, 403)
 
     if not verify_password(password, user.password_hash, username=user.username):
         _record_failure(username)
-        _write_login_log(db, user, user.username, ip, ua, False, "密码错误")
+        _log_login_failure(db, user, user.username, ip, ua, "密码错误")
         raise UnauthorizedError(_INVALID_CREDENTIALS_MESSAGE)
 
     _clear_failure(username)
     user.last_login_at = now()
     db.flush()
     _write_login_log(db, user, user.username, ip, ua, True, None)
+    write_audit(
+        db,
+        user=user,
+        action="LOGIN",
+        target_type="USER",
+        target_id=user.id,
+        after={"ip": ip, "ua": ua[:255]},
+    )
 
     password_ts = int(user.password_updated_at.timestamp()) if user.password_updated_at else 0
     pair = create_token_pair(user.id, user.username, user.company_id, user.is_super, password_ts)
@@ -186,6 +194,23 @@ def login(
         "expires_in": pair["expires_in"],
         "user": user_profile(db, user, scope),
     }
+
+
+def _log_login_failure(
+    db: Session, user: User | None, username: str, ip: str, ua: str, reason: str
+) -> None:
+    """记录失败登录；接口随后抛错回滚事务，因此需先提交再抛出。"""
+    _write_login_log(db, user, username, ip, ua, False, reason)
+    write_audit(
+        db,
+        user=user,
+        username=username,
+        action="LOGIN_FAILED",
+        target_type="USER",
+        target_id=user.id if user else None,
+        after={"reason": reason, "ip": ip, "ua": ua[:255]},
+    )
+    db.commit()
 
 
 def _write_login_log(
@@ -253,7 +278,9 @@ def refresh(db: Session, refresh_token: str, ip: str, ua: str) -> dict[str, Any]
     }
 
 
-def logout(user: User, access_jti: str, access_exp: int, refresh_token: str | None) -> None:
+def logout(
+    db: Session, user: User, access_jti: str, access_exp: int, refresh_token: str | None
+) -> None:
     if access_jti:
         _blacklist(access_jti, "access", access_exp)
     if refresh_token:
@@ -263,6 +290,8 @@ def logout(user: User, access_jti: str, access_exp: int, refresh_token: str | No
             _remove_session(user.id, str(payload.get("jti")))
         except AppError:
             pass
+    write_audit(db, user=user, action="LOGOUT", target_type="USER", target_id=user.id)
+    db.flush()
 
 
 # ---------------------------------------------------------------- 用户资料

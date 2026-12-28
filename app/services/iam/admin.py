@@ -188,7 +188,7 @@ def save_role(
     if not code or not name:
         raise BusinessRuleError("角色编码与名称不能为空")
     data_scope = str(payload.get("data_scope") or "SELF")
-    if data_scope not in {"ALL", "COMPANY", "DEPT", "DEPT_TREE", "PROJECT", "SELF"}:
+    if data_scope not in {"ALL", "COMPANY", "DEPT", "DEPT_TREE", "PROJECT", "SELF", "CUSTOMER"}:
         raise BusinessRuleError("数据域非法")
     if role_id:
         role = db.get(Role, role_id)

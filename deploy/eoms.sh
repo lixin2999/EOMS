@@ -12,7 +12,6 @@
 #   eoms health                 检查 /healthz 与 /readyz
 #   eoms shell [服务]           进入容器（默认 api）
 #   eoms dbshell                进入 PostgreSQL
-#   eoms seed [--yes] [参数]    初始化演示数据
 #   eoms backup                 备份数据库与对象存储
 #   eoms restore <归档> [--yes] 从备份归档恢复
 #   eoms update [--no-pull] [--no-backup]  升级
@@ -52,7 +51,7 @@ die() {
 }
 
 usage() {
-    sed -n '3,23p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
+    sed -n '3,22p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
 }
 
 # 帮助信息无需 Docker 与 .env
@@ -258,22 +257,6 @@ cmd_dbshell() {
     docker compose exec db psql -U "${POSTGRES_USER:-eoms}" -d "${POSTGRES_DB:-eoms}"
 }
 
-cmd_seed() {
-    local assume_yes=0
-    local args=()
-    local arg
-    for arg in "$@"; do
-        case "$arg" in
-            -y|--yes) assume_yes=1 ;;
-            *) args+=("$arg") ;;
-        esac
-    done
-    if (( ! assume_yes )); then
-        confirm "将写入演示业务数据（幂等，已有数据会跳过），是否继续？"
-    fi
-    docker compose exec -T api python scripts/seed.py "${args[@]}"
-}
-
 cmd_backup() {
     log "执行备份..."
     bash "$ROOT_DIR/scripts/backup.sh" "$@"
@@ -476,7 +459,6 @@ case "$CMD" in
     health) cmd_health ;;
     shell) cmd_shell "$@" ;;
     dbshell) cmd_dbshell ;;
-    seed) cmd_seed "$@" ;;
     backup) cmd_backup "$@" ;;
     restore) cmd_restore "$@" ;;
     update) cmd_update "$@" ;;

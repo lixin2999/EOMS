@@ -31,7 +31,7 @@ def upgrade() -> None:
     conn = op.get_bind()
     parent_id = _scalar(conn, "SELECT id FROM sys_permission WHERE code = 'menu:system'")
     if parent_id is None:
-        # 权限点尚未初始化（空库），由 scripts.seed 负责整体写入。
+        # 权限点尚未初始化（空库），由 scripts/create_super_admin.py 负责补齐。
         return
     permission_id = _scalar(conn, "SELECT id FROM sys_permission WHERE code = :code", code=PERMISSION_CODE)
     if permission_id is None:

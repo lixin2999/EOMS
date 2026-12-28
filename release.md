@@ -29,13 +29,14 @@
 
 | 版本号 | 发布日期 | 类型 | 摘要 |
 | --- | --- | --- | --- |
+| V1.6.0 | 2026-12-25 | 功能新增 | CRM 客户管理、统一合同中心、应收/应付与核销、5 个扩展报表、权限/流程扩展；合同/项目原编号、供应商资质多文件上传、全操作审计、浏览器兼容与稳定性增强，移除全部演示数据与演示脚本 |
 | V1.4.1 | 2026-11-27 | 功能完善 | 登录页公司定位标题改为单行显示，提高四张业务图片高度 |
 | V1.4.0 | 2026-11-27 | 功能变更 | 统一东研智联品牌 Logo 与系统名称，登录页升级为公司简介和四大业务图文展示 |
 | V1.3.1 | 2026-11-26 | 问题修复 | 修复登录时用户名或密码错误未显示提示，统一认证失败文案 |
-| V1.3.0 | 2026-11-26 | 功能新增 | 新增安全清理 DEMO 租户与幂等创建超级管理员脚本 |
+| V1.3.0 | 2026-11-26 | 功能新增 | 新增幂等创建超级管理员脚本（演示租户清理脚本已于 V1.6.0 移除） |
 | V1.2.11 | 2026-11-26 | 问题修复 | 修复幂等中间件丢失同名 Set-Cookie，导致登录仅写入 CSRF Cookie 并沿用旧会话立即失效 |
 | V1.2.10 | 2026-11-25 | 问题修复 | 修复刷新/登出空请求体返回 422 及前端误报登录过期、重复提示问题 |
-| V1.2.9 | 2026-11-25 | 问题修复 | 修复 PostgreSQL 营收报表分组错误，兼容演示数据初始化与报表快照生成 |
+| V1.2.9 | 2026-11-25 | 问题修复 | 修复 PostgreSQL 营收报表分组错误，兼容测试基座数据初始化与报表快照生成 |
 | V1.2.8 | 2026-11-25 | 问题修复 | 部署前检查 HTTP 与监控端口冲突，明确提示修改 Prometheus/Grafana 端口 |
 | V1.2.7 | 2026-11-25 | 问题修复 | MinIO 初始化、备份与恢复改用后端镜像内置 SDK，彻底移除独立 mc 镜像依赖 |
 | V1.2.6 | 2026-11-25 | 问题修复 | MinIO 与 mc 固定到可用历史 release，优先国内缓存源并彻底移除 latest 依赖 |
@@ -59,7 +60,7 @@
 
 **变更概述**
 
-依据《企业运营管理系统（EOMS）概要设计文档》完成 P0–P9 全量交付，覆盖后端服务、前端 SPA、数据库迁移、演示数据、自动化测试、容器化部署、监控告警、备份恢复与项目文档。系统支持多公司、多部门、多项目的数据域隔离，具备完整的审批闭环与经营分析能力。
+依据《企业运营管理系统（EOMS）概要设计文档》完成 P0–P9 全量交付，覆盖后端服务、前端 SPA、数据库迁移、权限引导、自动化测试、容器化部署、监控告警、备份恢复与项目文档。系统支持多公司、多部门、多项目的数据域隔离，具备完整的审批闭环与经营分析能力。
 
 **新增功能**
 
@@ -109,7 +110,7 @@
   - 请求级事务、幂等键、乐观锁、分布式锁、统一错误码与 `trace_id`。
   - Prometheus 指标、Grafana 面板、Loki/Promtail 日志聚合、5 条告警规则。
   - Docker 多阶段构建、非 root 运行、HEALTHCHECK、Nginx 反代与安全响应头。
-  - `scripts/seed.py --reset` 演示数据与 9 类角色账号；`scripts/backup.sh` 数据库与对象存储备份。
+  - `scripts/backup.sh` 数据库与对象存储备份；`scripts/create_super_admin.py` 幂等初始化超级管理员与权限引导。
   - 交付文档：README、概要设计、用户手册、部署与运维文档、版本发布记录（`release.md`）。
   - GitHub Actions CI：ruff、mypy、单测覆盖率门槛、前端构建、PostgreSQL 迁移、镜像构建与容器冒烟。
 
@@ -117,13 +118,12 @@
 
 - 初始迁移 `c463c99b405d`：创建平台、IAM、审批、项目、供应商、合同、成本、报表等全部业务表与索引。
 - 迁移 `4053432b8727`：启用 PostgreSQL 行级安全策略（SQLite 下自动跳过）。
-- 演示数据由 `scripts/seed.py --reset` 初始化，包含公司、部门、角色、权限、用户、项目、供应商、合同、成本、报表快照等。
+- 权限点、内置角色、审批流程定义与费用科目由系统引导模块初始化；系统不写入演示业务数据。
 
 **升级说明**
 
 - 首个正式版本，无历史版本升级路径。
-- 全新部署：执行 `alembic upgrade head` 后按需执行 `python scripts/seed.py --reset`。
-- 生产环境禁止在 `EOMS_ENV=prod` 下执行 `--reset`，演示数据仅用于验收与培训环境。
+- 全新部署：执行 `alembic upgrade head` 后运行 `python scripts/create_super_admin.py` 创建正式超级管理员；系统不写入任何演示数据或默认账号。
 
 **验证情况**
 
@@ -189,7 +189,7 @@
 - P1-8：审批超时率分母修正为该业务类型的任务数。
 - P1-9：刷新令牌原子轮换，重复使用触发重放检测（拉黑令牌、清空该用户会话、写审计）。
 - P1-10：PDF 导出对 `Paragraph` 内容做 XML 转义，超 2000 行给出截断提示。
-- P1-11：登录页不再预填演示账号密码，演示提示仅在开发构建显示。
+- P1-11：登录页不预填任何演示账号密码，仅显示通用登录提示。
 - P2-1：项目关闭校验排除已取消任务。
 - P2-2：流程定义版本并发改为捕获唯一约束冲突后重试。
 - P2-3：`CC` 节点在流程推进时写入抄送记录并发送站内通知，不再被静默跳过。
@@ -276,12 +276,12 @@
 
 **数据库变更**
 
-- 新增迁移 `c8d21f4b7a53`：`sys_permission` 增加菜单 `system:password`（名称「修改密码」，父节点 `menu:system`，路径 `/system/password`，组件 `system/Password`，图标 `Lock`），并为 `ADMIN` 角色授权。脚本幂等：记录已存在则跳过，权限点未初始化（空库）时跳过并由 `scripts/seed` 负责整体写入。
+- 新增迁移 `c8d21f4b7a53`：`sys_permission` 增加菜单 `system:password`（名称「修改密码」，父节点 `menu:system`，路径 `/system/password`，组件 `system/Password`，图标 `Lock`），并为 `ADMIN` 角色授权。脚本幂等：记录已存在则跳过，权限点未初始化（空库）时跳过并由 `scripts/create_super_admin.py` 负责补齐。
 
 **升级说明**
 
 1. 备份数据库后执行 `alembic upgrade head`（应用 `c8d21f4b7a53`）。
-2. 若数据库由脚本初始化且未纳入 Alembic 管理，可重跑 `python -m scripts.seed`（幂等）补齐权限点，或按迁移内容手工插入。
+2. 空库可在迁移后执行 `python scripts/create_super_admin.py` 补齐权限点与内置角色；已初始化权限的库由迁移自动补齐，无需重跑脚本。
 3. 默认仅 `ADMIN` 获得「修改密码」菜单；如需其他角色使用，请到「角色权限」为其勾选 `system:password`。
 4. 部门删除为物理删除，前置条件是先清理子部门并迁移成员归属；相关操作均有审计可追溯。
 
@@ -289,7 +289,7 @@
 
 - `ruff check .`、`mypy app`、`pytest tests --cov=app --cov-fail-under=80`（123 passed，覆盖率 82.28%）、`cd web && npm run build` 全部通过。
 - 新增 `tests/test_14_system_admin.py` 覆盖：部门删除的子部门/成员拦截与审计、ADMIN 菜单包含「修改密码」、账号停用后无法登录、启用后恢复登录、改密后旧密码失效。
-- 迁移在本地演示库实际执行成功（`c8d21f4b7a53` 为 head），权限点与角色授权已落库校验。
+- 迁移在本地测试库实际执行成功（`c8d21f4b7a53` 为 head），权限点与角色授权已落库校验。
 
 **已知限制**
 
@@ -309,7 +309,7 @@
 
 **变更概述**
 
-面向 Ubuntu 22.04 服务器交付一键 Docker 部署能力：新增 `deploy/install.sh` 自动安装 Docker、生成随机密钥、构建并启动、健康检查与演示数据初始化；新增 `eoms` 运维命令覆盖启停、日志、升级、备份恢复与监控开关；监控组件改为 Compose profile 按需启停。
+面向 Ubuntu 22.04 服务器交付一键 Docker 部署能力：新增 `deploy/install.sh` 自动安装 Docker、生成随机密钥、构建并启动、健康检查与系统初始化引导；新增 `eoms` 运维命令覆盖启停、日志、升级、备份恢复与监控开关；监控组件改为 Compose profile 按需启停。
 
 **新增功能**
 
@@ -318,7 +318,7 @@
   - `--cn-mirror` 使用阿里云 Docker 源，并配置 Docker 镜像加速与 pip/npm 国内源。
   - 自动生成 `.env` 并随机生成 JWT、AES、PostgreSQL、MinIO、Grafana 密钥，权限 `600`；重复执行不覆盖现有密钥。
   - 自动推断 `EOMS_PUBLIC_ORIGIN`、`EOMS_TRUSTED_HOSTS`、`EOMS_COOKIE_SECURE`，支持 `--origin https://...` 适配外部 TLS 网关。
-  - 构建镜像、启动服务、轮询 `/healthz`，首次部署默认初始化演示数据。
+  - 构建镜像、启动服务、轮询 `/healthz`，首次部署不写入任何演示数据。
   - 自动安装 `/usr/local/bin/eoms`。
 - **运维命令 `deploy/eoms.sh`**
   - `status / info / health / doctor` 状态与诊断。
@@ -326,7 +326,7 @@
   - `update` 支持升级前自动备份、Git 拉取、重建与滚动启动。
   - `backup / restore` 封装数据库与 MinIO 备份恢复，恢复前校验 sha256。
   - `monitoring enable|disable|status` 动态启停监控组件。
-  - `seed`、`config`、`destroy` 等辅助命令。
+  - `config`、`destroy` 等辅助命令（旧版 `seed` 子命令已在 V1.6.0 移除）。
 
 **变更/优化**
 
@@ -762,7 +762,7 @@
 
 **变更概述**
 
-修复生产 PostgreSQL 执行 `eoms seed` 或生成报表快照时，营收报表查询报 `GroupingError` 的问题。原查询始终选择期间、项目、客户三个维度，却只按用户选择的一个维度分组；SQLite 的宽松行为掩盖了缺陷，PostgreSQL 会直接拒绝执行。现查询仅选择并分组当前维度，确保初始化、实时报表、导出与快照使用同一严格口径。
+修复生产 PostgreSQL 执行测试基座数据初始化或生成报表快照时，营收报表查询报 `GroupingError` 的问题。原查询始终选择期间、项目、客户三个维度，却只按用户选择的一个维度分组；SQLite 的宽松行为掩盖了缺陷，PostgreSQL 会直接拒绝执行。现查询仅选择并分组当前维度，确保测试基座、实时报表、导出与快照使用同一严格口径。
 
 **新增功能**
 
@@ -773,11 +773,11 @@
 - `revenue_report` 按 `period / project / customer` 动态选择查询列与 `GROUP BY` 列；非法维度统一回退为 `period`，响应中的 `group_by` 与实际分组保持一致。
 - 分组响应仅填充当前维度，其余维度字段返回 `null`，避免把任意一行的未分组值误当成整个分组的属性。
 - 新增三种维度的聚合结果回归测试，以及 PostgreSQL 方言 SQL 编译测试，校验查询列与分组列一致。
-- PostgreSQL CI 在迁移校验后增加演示数据初始化与报表快照生成步骤，覆盖真实数据库的分组约束。
+- PostgreSQL CI 在迁移校验后增加测试基座数据初始化与报表快照生成步骤，覆盖真实数据库的分组约束。
 
 **问题修复**
 
-- **`eoms seed` 中断**：修复 `column "fin_revenue_confirm.project_id" must appear in the GROUP BY clause or be used in an aggregate function`。
+- **数据初始化中断**：修复 `column "fin_revenue_confirm.project_id" must appear in the GROUP BY clause or be used in an aggregate function`。
 - **报表快照任务中断**：`generate_company_snapshots` 调用同一营收指标，现可在 PostgreSQL 正常生成公司级快照。
 - **维度语义不稳定**：按项目或客户分组时不再返回 SQLite 任意选取的期间、项目或客户字段，也不再产生同一维度的重复分组行。
 
@@ -789,7 +789,7 @@
 
 1. 同步更新 `app/services/report/metrics.py`、`tests/test_01_reports.py`、`.github/workflows/ci.yml` 与相关文档。
 2. 在服务器重新执行部署脚本并保持原有端口及访问地址参数，重建 API、worker、beat 所使用的后端镜像。
-3. 初始化脚本使用事务，上次失败会回滚本次写入；升级后直接执行 `eoms seed --yes`，无需执行 `--reset` 或数据库迁移。
+3. 初始化脚本使用事务，上次失败会回滚本次写入；升级后无需重新初始化数据，只需重建 API、worker、beat 所使用的后端镜像，也无需执行数据库迁移。
 4. 打开营收报表分别切换期间、项目、客户维度，并生成一次报表快照，确认均返回 200。
 
 **验证情况**
@@ -797,7 +797,7 @@
 - 报表专项测试 17 项通过，覆盖三种维度的聚合数量、金额、笔数、键唯一性与 PostgreSQL 查询结构。
 - 完整 Pytest 137 项通过，全量 Ruff 通过，Mypy 检查 106 个源文件无错误。
 - Python 编译、CI/Compose YAML 解析与 `git diff --check` 通过。
-- 本机未安装 Docker/PostgreSQL，真实 PostgreSQL 执行由新增 CI 步骤覆盖；服务器升级后的 `eoms seed` 仍需复验。
+- 本机未安装 Docker/PostgreSQL，真实 PostgreSQL 执行由新增 CI 步骤覆盖；服务器升级后的测试基座初始化仍需复验。
 
 **已知限制**
 
@@ -932,16 +932,10 @@
 
 **变更概述**
 
-新增两个独立运维脚本：`scripts/clear_demo.py` 用于只清理公司编码为 `DEMO` 的演示租户，`scripts/create_super_admin.py` 用于在已迁移的空业务库或已有数据库中幂等初始化超级管理员。清理脚本默认预演，必须显式确认才执行；管理员脚本默认不修改已有账号密码，并禁止跨公司接管已有用户名。本次不改变业务接口、前端页面或数据库结构。
+新增独立运维脚本 `scripts/create_super_admin.py`，用于在已迁移的空业务库或已有数据库中幂等初始化超级管理员。脚本默认不修改已有账号密码，并禁止跨公司接管已有用户名。本次不改变业务接口、前端页面或数据库结构。
 
 **新增功能**
 
-- **安全清理演示租户**
-  - 自动识别所有含 `company_id` 的租户表，并单独处理报销明细、任务基线和租户角色授权等无 `company_id` 的关联数据。
-  - 清理 DEMO 序列、演示用户会话、权限缓存、登录失败计数和幂等键。
-  - 保留全局权限、系统参数、内置角色及其授权、其他公司和业务数据。
-  - 默认输出各表与附件预演数量；`--yes` 才提交删除，`--keep-files` 可保留全部演示附件。
-  - 即使附件路径包含公司前缀，只要其他公司或全局文件记录仍引用该对象，就保留共享附件。
 - **幂等创建超级管理员**
   - 支持已完成 Alembic 迁移的空业务库和已有数据库，可创建公司、根部门、权限、内置角色及缺失授权。
   - 新账号分配全局 `ADMIN` 角色，启用超级管理员标志并设置密码更新时间。
@@ -951,54 +945,48 @@
   - 拒绝弱密码、停用公司、已停用的内置 `ADMIN` 角色、租户占用内置角色编码及跨公司用户名接管。
   - 记录创建、补齐和密码重置审计，权限与角色初始化只补不删。
 - **脚本结构前置校验**
-  - 两个脚本均检查所需数据表；旧库缺少迁移表时提示先执行 `alembic upgrade head`，不会自动建表或写入不完整数据。
+  - 脚本检查所需数据表；旧库缺少迁移表时提示先执行 `alembic upgrade head`，不会自动建表或写入不完整数据。
 
 **变更/优化**
 
 - README 增加 Windows 本地与 Docker Compose 命令、安全边界和常见问题处理。
-- 部署文档将旧的“受控初始化管理员”占位说明替换为完整初始化、清理、备份、恢复和上线验证流程。
-- 演示数据排障不再推荐 `seed.py --reset`，避免误删全库；该参数仅保留给可丢弃全部数据的隔离环境。
+- 部署文档补充正式管理员初始化、非交互密码和上线验证流程。
 
 **问题修复**
 
-- 修正回归测试对演示附件数量的假设：全量测试可能先写入其他演示附件，测试现在验证新增附件被纳入预演且共享对象被保留，不再要求附件集合只有一个文件。
 - 修正内存 SQLite 结构检查：Inspector 绑定当前会话连接，避免通过另一 Connection 检查表结构时回滚当前未提交事务。
 
 **数据库变更**
 
 - 无新增迁移、表、字段或索引。
-- 两个脚本要求数据库已应用现有 Alembic 迁移；不会自行建表。
+- 脚本要求数据库已应用现有 Alembic 迁移；不会自行建表。
 
 **升级说明**
 
-1. 备份数据库与对象存储，更新代码并重建 API 镜像，确保镜像包含 `scripts/` 下的新脚本。
+1. 备份数据库与对象存储，更新代码并重建 API 镜像，确保镜像包含 `scripts/` 下的脚本。
 2. 执行 `alembic upgrade head`；本版本自身无需新增迁移。
-3. 清理演示数据前先执行 `python scripts/clear_demo.py` 预演，确认公司编码为 `DEMO` 后添加 `--yes`；该操作不可撤销。
-4. 使用 `python scripts/create_super_admin.py --company-code EOMS --company-name "公司名称" --username admin` 初始化正式管理员；已有 `admin` 默认不重置密码。
-5. 若 DEMO 租户已有 `admin`，先清理 DEMO 或改用其他用户名，再为正式公司创建 `admin`。
-6. Docker 中交互创建管理员不要添加 `-T`；非交互场景通过 `EOMS_ADMIN_PASSWORD` 提供密码。
+3. 使用 `python scripts/create_super_admin.py --company-code EOMS --company-name "公司名称" --username admin` 初始化正式管理员；已有 `admin` 默认不重置密码。
+4. Docker 中交互创建管理员不要添加 `-T`；非交互场景通过 `EOMS_ADMIN_PASSWORD` 提供密码。
 
 **验证情况**
 
-- 新增 `tests/test_15_admin_scripts.py`，共 7 项回归测试，覆盖预演与执行、租户隔离、全局数据保留、共享附件、缓存键、迁移校验、空库初始化、幂等、密码重置、已有用户提升、跨公司用户名和弱密码拒绝。
-- 脚本专项 7 项测试通过；全量 Pytest 149 项通过。
+- 新增 `tests/test_15_admin_scripts.py`，覆盖迁移校验、空库初始化、幂等、密码重置、已有用户提升、跨公司用户名和弱密码拒绝。
+- 脚本专项测试通过；全量 Pytest 通过。
 - `ruff check .` 通过。
 - `mypy app` 通过，检查 106 个源文件。
-- `mypy --follow-imports=silent app scripts/clear_demo.py scripts/create_super_admin.py` 通过，检查 108 个源文件。
-- 两个脚本的 `--help` 命令执行通过。
+- `mypy --follow-imports=silent app scripts/create_super_admin.py` 通过。
+- 脚本的 `--help` 命令执行通过。
 - `git diff --check` 通过。
 
 **已知限制**
 
 - 本地 `.data/eoms.db` 为旧结构，未执行破坏性的数据清理或迁移；实际执行前必须先备份并升级数据库结构。
 - 自动化测试使用 SQLite、测试缓存和临时本地存储；PostgreSQL RLS、Redis 与 MinIO 的真实环境行为仍需部署后复验。
-- 数据库清理提交后才删除附件；对象存储删除失败不会回滚数据库，需要根据日志检查残留对象。
-- 清理目标固定为公司编码 `DEMO`，不能通过参数任意指定其他公司；不要将正式公司编码设置为 `DEMO`。
 
 **关联文档**
 
 - `README.md`：新增脚本目录、Windows/Docker 使用示例、V1.3.0 说明与排障入口。
-- `docs/部署文档.md`：适用版本更新为 V1.3.0，新增正式管理员初始化、演示租户清理、非交互密码和恢复流程。
+- `docs/部署文档.md`：适用版本更新为 V1.3.0，新增正式管理员初始化、非交互密码和上线验证流程。
 
 ---
 
@@ -1151,3 +1139,321 @@
 **关联文档**
 
 - `README.md`、`docs/部署文档.md`：补充 V1.4.1 登录页优化说明。
+
+---
+
+### V1.6.0（2026-12-25）
+
+**版本类型**：功能新增（Feature Release）
+
+**变更概述**
+
+本版本包含两部分增量：一是落实六项业务与平台需求——合同管理新增“原合同编号”、项目管理新增“原项目编号”；供应商资质证照支持任意类型多文件上传；补齐所有写操作与认证行为审计日志；增强浏览器兼容性与系统稳定性；彻底移除演示数据、演示账号和相关脚本。二是 V1.1 增量——新增 CRM 客户管理、统一合同中心、应收账款/应付账款与核销、5 个扩展经营报表，并扩展权限点、数据域、角色、审批流程与数据库结构。
+
+**新增功能**
+
+- **合同原合同编号**
+  - `vd_contract` 新增独立可编辑字段 `original_no`（原合同编号），与系统自动生成的合同编号 `no` 并存，用于映射历史/线下合同编号。
+  - 合同列表、筛选、新建/编辑表单、详情页与创建/更新接口均支持该字段。
+- **项目原项目编号**
+  - `pm_project` 新增独立可编辑字段 `original_no`（原项目编号），与系统自动生成的项目编号 `no` 并存。
+  - 项目列表、筛选、新建/编辑表单、详情页与创建/更新接口均支持该字段。
+- **供应商资质任意类型多文件上传**
+  - `vd_vendor_license` 新增 `file_ids_json` 保存多个附件，保留 `file_id` 兼容旧数据；服务层合并校验并去重。
+  - 上传接口同时支持单文件 `file` 与多文件 `files`，不做扩展名/MIME 过滤，仍校验大小上限并拒绝空文件。
+  - 文件下载、按 key 下载与删除支持多文件；前端 `FileUpload` 支持多选批量上传及文件列表逐项下载/移除，供应商列表与详情页展示全部资质附件。
+- **全操作审计**
+  - 认证链路新增 `LOGIN`、`LOGIN_FAILED`、`LOGOUT` 审计，登录失败在回滚事务前持久化登录日志与审计。
+  - 补齐通知已读、报表快照生成、应收单/应付单创建等写操作的审计覆盖，使业务写操作与认证行为均可追溯。
+- **初始化引导与演示数据清理**
+  - 生产所需菜单、接口权限、内置角色与授权常量抽取到 `app/services/iam/bootstrap.py`，超级管理员脚本不再依赖演示脚本。
+  - 删除 `scripts/seed.py`、`scripts/clear_demo.py`，清理部署/运维脚本、Docker 启动流程与文档中的演示数据初始化入口；本地演示库已清空并重新迁移到最新结构。
+- **浏览器兼容与稳定性**
+  - 前端入口最早引入 `polyfills.js`（补齐 `Promise.allSettled`、`Promise.prototype.finally`、`Object.fromEntries`、`Array.prototype.flat`、`String.prototype.padStart`），构建目标调整为 `es2015`。
+  - `ChartBox` 增加 `ResizeObserver` 不可用时的尺寸监听回退与销毁清理；下载工具兼容 `msSaveBlob`/对象 URL 兜底；HTTP 客户端增强错误与刷新处理。
+- **CRM 客户管理**
+  - 扩展客户主档（沿用 `sys_customer`）：统一社会信用代码/名称/个人客户姓名与手机号查重，支持企业/政府/个人客户、战略/A/B/C 等级、线索/活跃/休眠/黑名单状态，以及行业、来源、标签、信用额度与账期；新建客户状态仅允许线索（潜在）或活跃。
+  - 联系人支持主联系人、职位、微信、手机号/邮箱加密存储与列表脱敏；具备 `customer:contact:view_plain` 权限可查看明文并写入审计日志；支持联系人新增、编辑、停用。
+  - 客户跟进记录与跟进统计；线索与商机管理（六阶段：新线索/已验证/商机/已报价/赢单/输单），支持商机转立项预览与转换、销售漏斗查看。
+  - 客户关键字段（名称、统一社会信用代码、类型、等级、信用额度、账期）变更通过 `CUSTOMER_CHANGE` 审批流程提交；负责人变更通过 `HANDOVER` 交接流程，由接收人确认后经理审批；加入黑名单走审批，解除黑名单直接操作。
+  - 客户公海池与认领、释放公海；客户停用（需无在途合同/项目）、客户 360° 概览、信用与应收汇总、合同/项目/应收联动查看。
+  - 客户投诉登记与闭环、满意度评价；客户与联系人导出（接口返回 JSON，前端生成 CSV）；休眠客户扫描任务按 180 天无跟进标记休眠。
+- **统一合同中心**
+  - 合同主档沿用 `vd_contract`，通过 `category` 区分销售/采购/框架/租赁/劳务/其他六类；合同编号规则为 `HT-年份-公司码-类别码-流水`。
+  - 合同四层结构：相对方（客户/供应商/其他，可配置主相对方与甲乙方角色）、项目分摊、收付款计划、附件；支持多相对方、多项目、多付款计划录入。
+  - 合同状态流覆盖草稿、审批中、已签署/生效、执行中、变更中、已到期、已完成、已终止、已归档；支持提交审批、用印登记、激活执行、标记到期、终止合同、发起变更与状态调整。
+  - 合同变更记录（金额/工期/条款/终止等）走审批；提交时校验相对方存在性与黑名单、关闭项目不可新增；付款计划合计与合同金额容差 0.01；非草稿合同仅允许修改非关键字段。
+  - 合同风险提示（到期前 45 天预警、超付风险）与待办事项；采购合同（`PURCHASE`）激活后按付款计划自动生成应付账款（无计划按合同整体生成，幂等）；销售等合同支持发起收款/付款联动。
+  - 合同列表与详情支持导出合同台账、附件上传、付款记录查看与付款发起。
+  - `CONTRACT` 审批流程：发起→部门负责人→经理→董事；金额 ≥ 10 万元或包含无限连带/排他条款时升级至董事。
+- **应收、应付与核销**
+  - 新增应收单（`fin_receivable`）、应付单（`fin_payable`）与核销明细（`fin_settlement`）模型，状态统一为未结/部分核销/已结清/逾期/已作废。
+  - 应收：支持手工新增与计收确认自动生成应收；默认到期日按客户账期计算；收款登记可指定应收单核销，多收部分记入预收（`advance_amount`）；校验收款客户与合同/应收客户一致。
+  - 应付：支持手工新增与采购合同激活按付款计划自动生成；付款登记可指定应付单核销，未指定时按合同/供应商 FIFO 自动核销；核销明细仅提供只读查询。
+  - 应收/应付支持状态刷新与逾期标记；提供应收页、应付页、核销记录页（`/finance/receivables`、`/finance/payables`、`/finance/settlements`），页面间可跳转登记收款/发起付款，收款与付款表单支持选择核销对象。
+  - 新增 `finance:receivable:manage`、`finance:payable:manage` 权限点，应收/应付/核销页面受 `finance:view` 与数据域控制。
+- **扩展经营报表**
+  - 报表中心由 7 类扩展为 12 类，新增：客户营收分析（`CUSTOMER_REVENUE`，支持按客户/行业/等级/期间）、应收账龄分析（`RECEIVABLE_AGING`）、合同执行与履约（`CONTRACT_EXEC`，支持按类别/明细）、客户集中度（`CUSTOMER_CONCENTRATION`）、销售漏斗（`SALES_FUNNEL`，支持按阶段/负责人）。
+  - 新报表支持筛选维度、实时数据查询、快照生成及 Excel/PDF 导出，导出行为写审计日志。
+- **权限、流程与任务扩展**
+  - 数据域新增 `CUSTOMER`（按创建人隔离）；新增 5 个内置角色：销售（`SALES`，自身数据）、销售经理（`SALES_MANAGER`，部门及下属）、合同管理员（`CONTRACT_ADMIN`，公司级）、应收会计（`AR_ACCOUNTANT`，公司级）、应付会计（`AP_ACCOUNTANT`，公司级）。
+  - 新增客户/合同/财务相关权限点与菜单：客户管理 `/customers`、合同管理 `/contracts`；新增审批流程定义 `CONTRACT`、`CUSTOMER_CHANGE`、`HANDOVER`。
+  - 新增 Celery 任务：合同到期巡检（每日 08:10）、合同待办扫描（每日 08:15）、客户休眠扫描（每日 08:20）及应收应付逾期标记，worker/beat 需重启加载 `app.tasks.customer`、`app.tasks.contract`。
+
+**变更/优化**
+
+- 合同、项目列表与搜索支持按原编号检索。
+- 测试基座数据构造迁移至 `tests/support/seed_fixtures.py`（测试公司编码 `TEST`），与生产初始化彻底隔离；CI PostgreSQL 校验改用测试基座验证迁移与报表快照。
+- 登录页与用户管理页移除演示账号/统一密码提示。
+- 合同字段与流程模型扩展：合同增加类别、相对方、项目分摊、付款计划、附件、变更记录与待办；合同新建默认草稿，支持直接提交审批或直接生效；原 `vd_contract` 既有数据由迁移回填为兼容的采购/销售合同。
+- 客户主档作为统一客户中心，原项目/财务中的客户字段统一关联 `sys_customer`；新增客户关键字段变更审批、黑名单审批与交接流程。
+- 收款/付款服务增加应收/应付核销联动：收款可关联应收单，付款可关联应付单或 FIFO 自动核销；原有收付款接口保持兼容并扩展返回核销信息。
+- 报表服务统一 12 类报表标签与口径，前端报表页按 12 类渲染并支持新维度分组；报表导出统一走权限与审计。
+- 权限初始化（`bootstrap.py`）扩展新角色、权限点、菜单与流程定义，超级管理员初始化脚本可幂等补齐；既有库升级时由迁移写入新增权限/角色/流程种子。
+- 前端新增客户列表/详情、合同中心详情扩展、应收/应付/核销页面、12 类报表切换；常量补充投诉状态与交接状态字典。
+
+**问题修复**
+
+- 修复旧浏览器缺少 `Promise` 新方法、`Object.fromEntries` 等能力导致的白屏或交互异常。
+- 修复图表容器尺寸变化在旧浏览器无 `ResizeObserver` 时无法自适应及组件卸载后监听残留问题。
+- 修复部分写操作（登录/登出、通知已读、报表快照、应收应付创建等）缺少审计记录的问题。
+
+**数据库变更**
+
+- 迁移 `d9e4f2a6b8c1`（V1.5/V1.1 基座，基于 `c8d21f4b7a53`）：扩展客户主档及联系人/标签/跟进/信用/交接/公海/投诉/满意度/线索/商机等 CRM 表；扩展合同中心表（相对方、项目分摊、付款计划、变更、附件、待办等）；新增应收、应付、核销表；回填历史客户与合同数据并清洗 `pm_project.customer_id`；写入新增权限点、角色、菜单与流程定义种子；补充 PostgreSQL RLS 策略。
+- 新增迁移 `e1f2a3b4c5d6`：`vd_contract`、`pm_project` 增加 `original_no` 及索引；`vd_vendor_license` 增加 `file_ids_json`。
+- 当前迁移 head 为 `e1f2a3b4c5d6`；对空库执行 `alembic upgrade head` 可一次迁移到最新结构（76 张表）；降级到 `c8d21f4b7a53` 可回退新增结构（57 张表），但已清洗的 `pm_project.customer_id` 历史数据不可恢复。
+
+**升级说明**
+
+1. 备份数据库与对象存储，更新代码并重建 API、worker、beat 与前端镜像；升级前确认无旧演示数据依赖（本版本不再提供演示清理脚本）。
+2. 执行 `alembic upgrade head`，确认迁移由 `c8d21f4b7a53` 顺序升级至 `d9e4f2a6b8c1`、`e1f2a3b4c5d6`。升级前请备份数据库；降级不会恢复被清洗的 `pm_project.customer_id` 等历史数据。
+3. 重启 `worker` 与 `beat`，加载新增的客户/合同 Celery 任务及调度计划。
+4. 系统不写入任何演示数据。新部署在迁移后执行 `python scripts/create_super_admin.py --company-code EOMS --company-name "公司名称" --username admin` 初始化超级管理员并补齐权限/角色；已有正式库直接使用现有账号，可重复执行脚本补齐新增权限与角色。
+5. 检查新增角色（销售、销售经理、合同管理员、应收会计、应付会计）的用户分配及数据域；客户联系人明文查看（`customer:contact:view_plain`）与客户/合同导出权限需按最小权限原则授予。
+6. 浏览器需强制刷新以加载新前端资源；旧浏览器建议使用支持 ES2015 的 Chromium/Edge/Firefox 版本。
+
+**实机部署详细步骤**
+
+适用环境：Ubuntu 22.04 x86_64/arm64，建议 4 核 8 GB 内存、40 GB 以上磁盘；以 root 或 sudo 账号执行，默认以 `/opt/eoms` 为部署目录、`8080` 为对外端口、`--cn-mirror` 为国内源示例。生产环境必须配置 HTTPS，并保持 `EOMS_ENV=prod`、`EOMS_DEBUG=false`。
+
+#### 一、全新实机部署（推荐一键脚本）
+
+1. 检查基础环境与端口：
+
+   ```bash
+   sudo apt-get update
+   sudo apt-get install -y git curl
+   sudo ss -lntp | grep -E ':(80|443|8080|9090|3000)\b' || true
+   ```
+
+   若 80/8080、Prometheus `9090` 或 Grafana `3000` 已被占用，先释放端口或调整安装参数/`.env` 端口配置。
+
+2. 拉取代码到部署目录：
+
+   ```bash
+   sudo mkdir -p /opt/eoms
+   sudo chown -R "$USER:$USER" /opt/eoms
+   git clone <仓库地址> /opt/eoms
+   cd /opt/eoms
+   ```
+
+3. 执行一键部署脚本：
+
+   ```bash
+   # 内网/直接 HTTP 访问（默认 80 端口可省略 --port）
+   sudo bash deploy/install.sh --port 8080 --cn-mirror
+
+   # 外部网关终止 TLS 时指定 HTTPS 访问地址
+   sudo bash deploy/install.sh --port 8080 --origin https://eoms.example.com --cn-mirror
+
+   # 不需要 Prometheus/Grafana/Loki/Promtail 时追加 --minimal
+   ```
+
+   脚本会依次安装 Docker/Compose、生成 `.env` 随机密钥（权限 600）、构建后端与前端镜像、启动 `db/redis/minio/api/worker/beat/nginx`，轮询 `/healthz` 并安装 `/usr/local/bin/eoms` 运维命令。脚本不会写入任何演示数据或默认账号。
+
+4. 检查容器与健康状态：
+
+   ```bash
+   cd /opt/eoms
+   eoms status
+   docker compose ps
+   curl -fsS http://127.0.0.1:8080/healthz
+   curl -fsS http://127.0.0.1:8080/readyz
+   ```
+
+   期望：业务容器为 `running/healthy`，`minio-init` 显示 `exited (0)` 属正常；`/healthz` 返回 `{"status":"ok"}`；`/readyz` 中 `database`、`cache` 均为 `ok`。
+
+5. 确认数据库迁移到 V1.6.0 head：
+
+   ```bash
+   docker compose exec api alembic current
+   ```
+
+   期望当前版本为 `e1f2a3b4c5d6`（head）。若未自动迁移，执行 `docker compose exec api alembic upgrade head` 并查看 `docker compose logs --tail=200 api`。
+
+6. 初始化首个超级管理员（幂等，无演示账号）：
+
+   ```bash
+   # 不要添加 -T，需交互输入强密码
+   docker compose exec api python scripts/create_super_admin.py \
+     --company-code EOMS --company-name "公司名称" --username admin
+   ```
+
+   脚本会补齐权限点、14 个内置角色、客户/合同菜单、流程定义种子及公司/根部门；后续可重复执行补齐授权。已有账号默认不修改原密码。
+
+7. 登录与基础验收：
+
+   - 浏览器访问 `http://服务器地址:8080`（HTTPS 使用配置的域名），使用 `admin` 和刚设置的密码登录，首次登录按提示修改密码。
+   - 在「系统管理 → 用户管理/角色权限」创建业务账号并分配角色（含销售、销售经理、合同管理员、应收会计、应付会计等），遵循最小权限原则授予 `customer:contact:view_plain`、`customer:export`、`contract:export`、`report:export` 等敏感权限。
+   - 按 `docs/部署文档.md` 5.2 节冒烟：客户建档/查重、合同新建与审批用印激活、应收/应付与核销、12 类报表、文件上传、审计日志。
+   - 检查异步任务：
+
+     ```bash
+     docker compose logs --tail=100 worker beat
+     ```
+
+   - 完成验收后立即执行一次备份：`eoms backup`。
+
+#### 二、手动部署（不使用一键脚本）
+
+1. 准备代码与配置：
+
+   ```bash
+   cd /opt/eoms
+   cp .env.docker.example .env
+   chmod 600 .env
+   # 生成密钥材料
+   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+   python3 -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
+   ```
+
+   编辑 `.env`，至少替换 `POSTGRES_PASSWORD`、`MINIO_ROOT_PASSWORD`、`GRAFANA_ADMIN_PASSWORD`、`EOMS_SECRET_KEY`、`EOMS_AES_KEY`；设置 `EOMS_PUBLIC_ORIGIN` 与 `EOMS_TRUSTED_HOSTS`。HTTPS 环境保持 `EOMS_COOKIE_SECURE=true`；仅临时内网 HTTP 验证可设 `EOMS_COOKIE_SECURE=false`，正式环境必须启用 HTTPS。
+
+2. 构建并启动：
+
+   ```bash
+   docker compose build
+   docker compose up -d
+   docker compose ps
+   ```
+
+   容器启动时由 `docker/entrypoint.sh` 使用 PostgreSQL 咨询锁串行执行 `alembic upgrade head`；确认迁移版本：
+
+   ```bash
+   docker compose exec api alembic current
+   ```
+
+3. 初始化超级管理员并按上一节第 4～7 步完成健康检查、账号初始化、冒烟与备份。
+
+#### 三、已有实机从旧版本升级到 V1.6.0
+
+1. 选择维护窗口（避开财务关账与业务高峰），执行全量备份并校验：
+
+   ```bash
+   cd /opt/eoms
+   ./scripts/backup.sh
+   ls -lh backups/eoms-*.tar.gz
+   sha256sum -c backups/eoms-YYYYmmdd-HHMMSS.tar.gz.sha256
+   docker compose exec api alembic current
+   ```
+
+   记录升级前 revision；V1.6.0 升级前通常为 `c8d21f4b7a53`。备份文件必须保存到升级失败可恢复的位置。
+
+2. 更新代码并检查配置差异：
+
+   ```bash
+   git pull --ff-only
+   diff -u .env.docker.example .env
+   ```
+
+   如模板新增配置项，按实际环境补齐 `.env`；不要覆盖已有随机密钥。
+
+3. 构建并滚动启动：
+
+   ```bash
+   docker compose build
+   docker compose up -d
+   ```
+
+   或使用已安装的 `eoms update`（自动执行备份、拉取代码、重建镜像与滚动启动）。等待 `api` 完成迁移，观察日志：
+
+   ```bash
+   docker compose logs -f api
+   ```
+
+4. 确认迁移链与目标版本：
+
+   ```bash
+   docker compose exec api alembic current
+   ```
+
+   期望依次完成 `c8d21f4b7a53 → d9e4f2a6b8c1 → e1f2a3b4c5d6` 并显示 `e1f2a3b4c5d6`（head）。`d9e4f2a6b8c1` 会扩展 CRM/合同中心/应收应付结构、回填历史客户与合同数据、清洗 `pm_project.customer_id`、写入权限角色流程种子及 RLS 策略；`e1f2a3b4c5d6` 增加 `original_no` 与 `file_ids_json`。若迁移失败，查看 `docker compose logs --tail=200 api`，停止升级并从升级前备份恢复，禁止跳过迁移版本。
+
+5. 重启 `worker` 与 `beat` 加载新增任务模块与调度：
+
+   ```bash
+   docker compose restart worker beat
+   docker compose logs --tail=100 worker beat
+   ```
+
+6. 补齐权限、角色、菜单与流程种子（已有账号不会改密）：
+
+   ```bash
+   docker compose exec api python scripts/create_super_admin.py \
+     --company-code EOMS --company-name "公司名称" --username admin
+   ```
+
+   检查各业务用户的新角色分配及数据域，按最小权限原则授予客户联系人明文查看、客户/合同导出、报表导出等权限。
+
+7. 安全与功能验证：
+
+   ```bash
+   curl -fsS http://127.0.0.1:8080/healthz
+   curl -fsS http://127.0.0.1:8080/readyz
+   docker compose exec api alembic current
+   ```
+
+   - 确认生产配置为 `EOMS_ENV=prod`、`EOMS_DEBUG=false`、`EOMS_COOKIE_SECURE=true`、`EOMS_RLS_ENABLED=true`；使用非管理员账号验证公司/数据域隔离。
+   - 浏览器强制刷新加载新前端；验证客户建档查重与联系人明文权限、客户变更/交接审批、采购合同审批用印激活自动生成应付、应收/应付台账与核销记录、12 类报表及导出、审计日志。
+   - 新财务页面可直接访问 `/finance/receivables`、`/finance/payables`、`/finance/settlements`（需 `finance:view` 等权限），或从收款/付款管理、核销记录页及收付款表单核销对象进入。
+   - 验收通过后再次执行 `eoms backup` 留存升级后基线备份。
+
+8. 失败回滚：
+
+   - 应用回滚：停止 `api`、`worker`、`beat`，切换回升级前镜像标签后启动并验证；保留升级前镜像或重新构建旧版本镜像。
+   - 数据库回滚：优先使用 `eoms restore backups/<升级前备份>.tar.gz` 或在停机窗口内按部署文档 9.4 节恢复数据库与 MinIO 备份。
+   - 不建议仅执行 `alembic downgrade c8d21f4b7a53` 回退生产：该操作会删除新增 CRM/合同/应收应付表与字段，且无法恢复迁移时清洗的 `pm_project.customer_id` 等历史数据。
+
+#### 四、实机常见问题速查
+
+| 现象 | 处理 |
+| --- | --- |
+| 安装提示端口被占用 | 使用 `--port N` 修改 HTTP 端口；监控端口在 `.env` 调整 `PROMETHEUS_PORT`、`GRAFANA_PORT` 与 `GRAFANA_ROOT_URL`，或追加 `--minimal` |
+| 拉取 MinIO 等镜像超时 | 使用 `--cn-mirror`；已装 Docker 可执行 `sudo bash deploy/install.sh --skip-docker-install --cn-mirror` |
+| 登录成功但刷新页面掉线 | 确认访问地址与 `EOMS_PUBLIC_ORIGIN` 一致；HTTPS 下 `EOMS_COOKIE_SECURE=true` 且反代透传 `X-Forwarded-Proto`；仅临时内网 HTTP 才设为 `false` |
+| `alembic current` 未到 `e1f2a3b4c5d6` | 查看 `docker compose logs api` 迁移报错并处理历史数据冲突；确认后执行 `docker compose exec api alembic upgrade head`，不要跳过版本 |
+| 客户/合同菜单或审批流程缺失 | 重新执行 `alembic upgrade head` 与 `scripts/create_super_admin.py` 补齐种子；强制刷新浏览器并重新登录 |
+| 合同到期/待办、客户休眠、逾期任务不执行 | 重启 `worker`、`beat`，并检查 `docker compose logs worker beat` 与 beat 调度文件 |
+
+**验证情况**
+
+- 全量 Pytest 169 项通过，其中 V1.1 专项（CRM/合同中心/财务/报表）18 项通过；认证审计、合同/项目原编号、供应商多文件上传均包含回归测试。
+- `mypy app` 通过（121 个源文件）；`ruff check .` 通过；`npm run build` 通过（Vite 转换 2299 个模块）。
+- 空 SQLite 执行 `alembic upgrade head` 成功迁移至 `e1f2a3b4c5d6`（76 张表），并成功降级至 `c8d21f4b7a53`（57 张表）。
+- `git diff --check` 通过。
+
+**已知限制**
+
+- 新增的应收/应付/核销页面已配置前端路由（`/finance/receivables`、`/finance/payables`、`/finance/settlements`，需 `finance:view` 权限），但当前左侧菜单尚未预置入口；可直接访问路由，或从收款/付款管理、核销记录页跳转按钮及收款/付款表单中的核销对象选择进入相关操作。
+- 降级迁移无法恢复历史回填/清洗的 `pm_project.customer_id` 数据，生产降级前必须做好数据库备份。
+- 真实旧版本浏览器（如 IE11）未纳入自动化测试，兼容性验证基于构建目标与 polyfill 覆盖。
+- 供应商资质附件数量受数据库与服务端内存限制，超大文件仍受 30MB 单文件上限约束。
+- PostgreSQL RLS、Redis 与 MinIO 的真实环境行为需部署后复验。
+
+**关联文档**
+
+- `README.md`：更新功能范围、目录结构、测试与迁移说明、V1.6.0 变更摘要。
+- `docs/部署文档.md`：适用版本更新为 V1.6.0，更新初始化超级管理员、升级迁移、权限账号与上线冒烟说明。
+- `docs/用户手册.md`：新增客户管理与统一合同中心、应收/应付/核销、12 类报表、审批流程与状态字典说明，补充原合同/原项目编号、资质多文件上传与全操作审计说明，移除演示账号附录。
+- `docs/企业运营管理系统（EOMS）概要设计文档.md`：更新至 V1.6.0 基线，补充 CRM、统一合同中心、应收应付核销、扩展报表与枚举。

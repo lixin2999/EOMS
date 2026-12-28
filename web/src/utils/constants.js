@@ -28,7 +28,23 @@ export const STATUS_LABELS = {
   PROCESSING: '处理中',
   CLOSED: '已关闭',
   COMPLETED: '已完成',
-  INACTIVE: '停用'
+  INACTIVE: '停用',
+  APPROVING: '审批中',
+  SIGNED: '已签署',
+  EXECUTING: '执行中',
+  CHANGING: '变更中',
+  LEAD: '线索',
+  DORMANT: '休眠',
+  NEW: '新线索',
+  QUALIFIED: '已验证',
+  OPPORTUNITY: '商机',
+  QUOTED: '已报价',
+  WON: '赢单',
+  LOST: '输单',
+  PARTIAL: '部分核销',
+  SETTLED: '已结清',
+  OVERDUE: '已逾期',
+  UNPAID: '未支付'
 }
 
 export const STATUS_TAG = {
@@ -62,7 +78,23 @@ export const STATUS_TAG = {
   MEDIUM: 'warning',
   LOW: 'success',
   URGENT: 'danger',
-  NORMAL: 'info'
+  NORMAL: 'info',
+  APPROVING: 'warning',
+  SIGNED: 'success',
+  EXECUTING: 'success',
+  CHANGING: 'warning',
+  LEAD: 'info',
+  DORMANT: 'warning',
+  NEW: 'info',
+  QUALIFIED: '',
+  OPPORTUNITY: 'warning',
+  QUOTED: '',
+  WON: 'success',
+  LOST: 'danger',
+  PARTIAL: 'warning',
+  SETTLED: 'success',
+  OVERDUE: 'danger',
+  UNPAID: 'info'
 }
 
 export const EXPENSE_TYPES = {
@@ -138,9 +170,133 @@ export const VENDOR_LEVELS = {
 
 export const CONTRACT_STATUS = {
   DRAFT: '草稿',
+  APPROVING: '审批中',
   ACTIVE: '生效中',
+  SIGNED: '已签署',
+  EXECUTING: '执行中',
+  CHANGING: '变更中',
   EXPIRED: '已到期',
-  TERMINATED: '已终止'
+  COMPLETED: '已完成',
+  TERMINATED: '已终止',
+  ARCHIVED: '已归档'
+}
+
+export const CONTRACT_CATEGORIES = {
+  SALE: '销售合同',
+  PURCHASE: '采购合同',
+  FRAMEWORK: '框架协议',
+  LEASE: '租赁合同',
+  LABOR: '劳务合同',
+  OTHER: '其他合同'
+}
+
+export const CUSTOMER_STATUS = {
+  LEAD: '线索',
+  ACTIVE: '活跃',
+  DORMANT: '休眠',
+  BLACKLIST: '黑名单'
+}
+
+export const CUSTOMER_LEVELS = {
+  STRATEGY: '战略客户',
+  A: 'A类',
+  B: 'B类',
+  C: 'C类'
+}
+
+export const CUSTOMER_TYPES = {
+  ENTERPRISE: '企业',
+  GOV: '政府/事业单位',
+  PERSON: '个人'
+}
+
+export const OPPORTUNITY_STAGES = {
+  NEW: '新线索',
+  QUALIFIED: '已验证',
+  OPPORTUNITY: '商机',
+  QUOTED: '已报价',
+  WON: '赢单',
+  LOST: '输单'
+}
+
+export const PARTY_TYPES = {
+  CUSTOMER: '客户',
+  VENDOR: '供应商',
+  OTHER: '其他'
+}
+
+export const PARTY_ROLES = {
+  PARTY_A: '甲方',
+  PARTY_B: '乙方',
+  PARTY_C: '丙方'
+}
+
+export const PAY_DIRECTIONS = {
+  RECEIVE: '收款',
+  PAY: '付款'
+}
+
+export const PLAN_STATUS = {
+  UNPAID: '未支付',
+  PARTIAL: '部分支付',
+  PAID: '已支付',
+  OVERDUE: '已逾期'
+}
+
+export const RECEIVABLE_STATUS = {
+  OPEN: '待核销',
+  PARTIAL: '部分核销',
+  SETTLED: '已结清',
+  OVERDUE: '已逾期',
+  CANCELED: '已取消'
+}
+
+export const PAYABLE_STATUS = {
+  OPEN: '待核销',
+  PARTIAL: '部分核销',
+  SETTLED: '已结清',
+  OVERDUE: '已逾期',
+  CANCELED: '已取消'
+}
+
+export const SETTLEMENT_BIZ_TYPES = {
+  RECEIPT: '收款核销',
+  PAYMENT: '付款核销'
+}
+
+export const CONTRACT_CHANGE_TYPES = {
+  AMOUNT: '金额变更',
+  SCHEDULE: '进度变更',
+  CLAUSE: '条款变更',
+  TERMINATE: '终止变更'
+}
+
+export const SEAL_STATUS = {
+  UNSEALED: '未用印',
+  PENDING: '待用印',
+  SEALED: '已用印',
+  VOID: '作废'
+}
+
+export const FOLLOW_WAYS = {
+  VISIT: '拜访',
+  PHONE: '电话',
+  MEETING: '会议',
+  EMAIL: '邮件',
+  WECHAT: '微信',
+  OTHER: '其他'
+}
+
+export const COMPLAINT_STATUS = {
+  OPEN: '待处理',
+  CLOSED: '已闭环'
+}
+
+export const HANDOVER_STATUS = {
+  PENDING: '待审批',
+  APPROVED: '已通过',
+  REJECTED: '已驳回',
+  CANCELED: '已取消'
 }
 
 export const PAYMENT_METHODS = {
@@ -172,7 +328,10 @@ export const FLOW_BIZ_TYPES = {
   PROJECT_INITIATION: '项目立项',
   PROJECT_CHANGE: '项目变更',
   PROJECT_ACCEPTANCE: '项目验收',
-  VENDOR_ONBOARD: '供应商准入'
+  VENDOR_ONBOARD: '供应商准入',
+  CONTRACT: '合同审批',
+  CUSTOMER_CHANGE: '客户资料变更',
+  HANDOVER: '客户交接'
 }
 
 export const DATA_SCOPES = {
@@ -206,7 +365,12 @@ export const REPORT_NAMES = {
   PROFIT: '利润表',
   PROJECT_PNL: '项目损益表',
   VENDOR_SPEND: '供应商支出分析',
-  APPROVAL_EFFICIENCY: '审批效率报表'
+  APPROVAL_EFFICIENCY: '审批效率报表',
+  CUSTOMER_REVENUE: '客户营收分析',
+  RECEIVABLE_AGING: '应收账龄分析',
+  CONTRACT_EXEC: '合同执行与履约',
+  CUSTOMER_CONCENTRATION: '客户集中度',
+  SALES_FUNNEL: '销售漏斗'
 }
 
 export const WORKFLOW_ACTIONS = {

@@ -22,6 +22,11 @@ REPORT_LABELS = {
     "PROJECT_PNL": "项目损益表",
     "VENDOR_SPEND": "供应商支出分析",
     "APPROVAL_EFFICIENCY": "审批效率报表",
+    "CUSTOMER_REVENUE": "客户营收分析",
+    "RECEIVABLE_AGING": "应收账龄分析",
+    "CONTRACT_EXEC": "合同执行与履约",
+    "CUSTOMER_CONCENTRATION": "客户集中度",
+    "SALES_FUNNEL": "销售漏斗",
 }
 
 
@@ -58,6 +63,16 @@ def build_report(
         result = metrics.vendor_spend_report(db, ctx, start=start, end=end)
     elif code == ReportCode.APPROVAL_EFFICIENCY.value:
         result = metrics.approval_efficiency(db, ctx, start=start, end=end)
+    elif code == ReportCode.CUSTOMER_REVENUE.value:
+        result = metrics.customer_revenue_report(db, ctx, start=start, end=end, group_by=group_by or "customer")
+    elif code == ReportCode.RECEIVABLE_AGING.value:
+        result = metrics.receivable_aging_report(db, ctx, start=start, end=end)
+    elif code == ReportCode.CONTRACT_EXEC.value:
+        result = metrics.contract_exec_report(db, ctx, start=start, end=end, group_by=group_by or "category")
+    elif code == ReportCode.CUSTOMER_CONCENTRATION.value:
+        result = metrics.customer_concentration_report(db, ctx, start=start, end=end)
+    elif code == ReportCode.SALES_FUNNEL.value:
+        result = metrics.sales_funnel_report(db, ctx, start=start, end=end, group_by=group_by or "stage")
     else:
         raise BusinessRuleError("未知报表编码")
     # meta 为 dict，导出时会被 _scalar_rows 自动跳过。
@@ -188,6 +203,9 @@ def generate_company_snapshots(db: Session, company_id: int, period: str | None 
         ReportCode.PROJECT_PNL.value: metrics.project_pnl_report(db, ctx, start=start, end=end),
         ReportCode.VENDOR_SPEND.value: metrics.vendor_spend_report(db, ctx, start=start, end=end),
         ReportCode.APPROVAL_EFFICIENCY.value: metrics.approval_efficiency(db, ctx, start=start, end=end),
+        ReportCode.CUSTOMER_REVENUE.value: metrics.customer_revenue_report(db, ctx, start=start, end=end),
+        ReportCode.CONTRACT_EXEC.value: metrics.contract_exec_report(db, ctx, start=start, end=end),
+        ReportCode.RECEIVABLE_AGING.value: metrics.receivable_aging_report(db, ctx, start=start, end=end),
     }
     count = 0
     for code, payload in payloads.items():

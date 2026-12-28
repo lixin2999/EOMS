@@ -58,7 +58,13 @@ def list_projects(
     if status:
         stmt = stmt.where(Project.status == status)
     if keyword:
-        stmt = stmt.where(or_(Project.name.like(f"%{keyword}%"), Project.no.like(f"%{keyword}%")))
+        stmt = stmt.where(
+            or_(
+                Project.name.like(f"%{keyword}%"),
+                Project.no.like(f"%{keyword}%"),
+                Project.original_no.like(f"%{keyword}%"),
+            )
+        )
     if manager_id:
         stmt = stmt.where(Project.manager_id == manager_id)
     if dept_id:
@@ -98,6 +104,7 @@ def create_project(db: Session, user: User, ctx: ScopeContext, payload: dict[str
         dept_id=payload.get("dept_id") or user.dept_id,
         creator_id=user.id,
         no=project_no(db, company_code(db, user.company_id), today().year),
+        original_no=str(payload.get("original_no") or "").strip()[:64] or None,
         name=str(payload.get("name") or "").strip()[:255],
         type=str(payload.get("type") or "OTHER"),
         customer_id=payload.get("customer_id"),
@@ -144,6 +151,8 @@ def update_project(db: Session, user: User, ctx: ScopeContext, project_id: int, 
     before = snapshot(project)
     if payload.get("name") is not None and str(payload["name"]).strip():
         project.name = str(payload["name"]).strip()[:255]
+    if "original_no" in payload:
+        project.original_no = str(payload.get("original_no") or "").strip()[:64] or None
     if payload.get("type") is not None:
         project.type = str(payload["type"])
     if payload.get("customer_id") is not None:
@@ -459,6 +468,9 @@ def close_check(db: Session, ctx: ScopeContext, project_id: int) -> dict:
     )
     if open_issues:
         blockers.append(f"存在 {open_issues} 个未关闭问题")
+    from app.services.contract import center as contract_center
+
+    blockers.extend(contract_center.project_close_blockers(db, project.id))
     return {"project_id": project.id, "blockers": blockers, "can_close": not blockers}
 
 

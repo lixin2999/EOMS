@@ -8,6 +8,7 @@ from app.api.v1 import (
     approvals,
     auth,
     contracts,
+    customers,
     dashboard,
     files,
     finance,
@@ -26,6 +27,7 @@ api_router.include_router(meta.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(approvals.router)
 api_router.include_router(workflow.router)
+api_router.include_router(customers.router)
 api_router.include_router(projects.router)
 api_router.include_router(vendors.router)
 api_router.include_router(contracts.router)

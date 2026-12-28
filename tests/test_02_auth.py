@@ -243,3 +243,40 @@ def test_password_strength_and_hash():
     hashed = hash_password("Eoms@2026", username="someone")
     assert verify_password("Eoms@2026", hashed, username="someone")
     assert not verify_password("Eoms@2027", hashed, username="someone")
+
+
+def test_auth_operations_write_audit_logs(client):
+    from sqlalchemy import select
+
+    from app.db.session import SessionLocal
+    from app.models.iam import AuditLog, LoginLog
+
+    logged = client.post("/api/v1/auth/login", json=_login_payload("director"))
+    assert logged.status_code == 200, logged.text
+    csrf_token = logged.json()["data"]["csrf_token"]
+    logged_out = client.post(
+        "/api/v1/auth/logout", json={}, headers={"X-CSRF-Token": csrf_token}
+    )
+    assert logged_out.status_code == 200, logged_out.text
+
+    unknown = "audit-ghost-user"
+    cache.delete(f"login:fail:{unknown}")
+    failed = client.post("/api/v1/auth/login", json=_login_payload(unknown, DEMO_PASSWORD))
+    assert failed.status_code == 401
+    cache.delete(f"login:fail:{unknown}")
+
+    with SessionLocal() as db:
+        actions = db.execute(
+            select(AuditLog.action, AuditLog.username)
+            .where(AuditLog.action.in_(["LOGIN", "LOGOUT", "LOGIN_FAILED"]))
+            .order_by(AuditLog.id)
+        ).all()
+        assert ("LOGIN", "director") in actions
+        assert ("LOGOUT", "director") in actions
+        assert ("LOGIN_FAILED", unknown) in actions
+        failed_log = db.execute(
+            select(LoginLog)
+            .where(LoginLog.username == unknown, LoginLog.success.is_(False))
+            .order_by(LoginLog.id.desc())
+        ).scalars().first()
+        assert failed_log is not None and failed_log.reason == "用户不存在"

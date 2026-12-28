@@ -136,6 +136,51 @@ DEFAULT_DEFINITIONS: dict[str, dict[str, Any]] = {
             ]
         ),
     },
+    "CONTRACT": {
+        "name": "合同审批（金额阈值/风险条款升级董事）",
+        "nodes_json": _flow(
+            [
+                {"code": "START", "name": "发起人提交", "type": "START"},
+                _approval("APPROVER_1", "部门负责人", {"type": "DEPT_LEADER"}),
+                _approval("APPROVER_2", "部门经理", {"type": "ROLE", "value": "MANAGER"}),
+                _approval(
+                    "APPROVER_3",
+                    "董事",
+                    {"type": "ROLE", "value": "DIRECTOR"},
+                    condition={
+                        "any": [
+                            {"min_amount": 100000},
+                            {"flags": ["UNLIMITED_LIABILITY", "EXCLUSIVE"]},
+                        ]
+                    },
+                ),
+                {"code": "END", "name": "归档", "type": "END"},
+            ]
+        ),
+    },
+    "CUSTOMER_CHANGE": {
+        "name": "客户资料变更/黑名单审批",
+        "nodes_json": _flow(
+            [
+                {"code": "START", "name": "发起人提交", "type": "START"},
+                _approval("APPROVER_1", "部门负责人", {"type": "DEPT_LEADER"}),
+                _approval("APPROVER_2", "部门经理", {"type": "ROLE", "value": "MANAGER"}),
+                _approval("APPROVER_3", "董事", {"type": "ROLE", "value": "DIRECTOR"}),
+                {"code": "END", "name": "归档", "type": "END"},
+            ]
+        ),
+    },
+    "HANDOVER": {
+        "name": "客户交接审批（接收人确认→经理审批）",
+        "nodes_json": _flow(
+            [
+                {"code": "START", "name": "发起人提交", "type": "START"},
+                _approval("RECEIVER", "接收人确认", {"type": "CONTEXT_USER", "value": "to_user_id"}),
+                _approval("APPROVER_2", "部门经理", {"type": "ROLE", "value": "MANAGER"}),
+                {"code": "END", "name": "归档", "type": "END"},
+            ]
+        ),
+    },
 }
 
 
@@ -155,9 +200,18 @@ def validate_definition(nodes_json: dict[str, Any]) -> None:
             raise BusinessRuleError(f"流程节点类型非法：{node_type}")
         if node_type == "APPROVAL":
             assignee = node.get("assignee") or {}
-            if assignee.get("type") not in {"USER", "ROLE", "DEPT_LEADER", "DEPT_MANAGER", "PM", "SUPERIOR", "CREATOR"}:
+            if assignee.get("type") not in {
+                "USER",
+                "ROLE",
+                "DEPT_LEADER",
+                "DEPT_MANAGER",
+                "PM",
+                "SUPERIOR",
+                "CREATOR",
+                "CONTEXT_USER",
+            }:
                 raise BusinessRuleError(f"节点 {node['code']} 审批人配置非法")
-            if assignee.get("type") in {"USER", "ROLE"} and not assignee.get("value"):
+            if assignee.get("type") in {"USER", "ROLE", "CONTEXT_USER"} and not assignee.get("value"):
                 raise BusinessRuleError(f"节点 {node['code']} 缺少审批人参数")
             if node.get("mode", "ANY") not in {"ANY", "ALL"}:
                 raise BusinessRuleError(f"节点 {node['code']} 审批模式非法")

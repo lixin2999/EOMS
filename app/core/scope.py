@@ -97,7 +97,9 @@ def build_scope(db: Session, user: User) -> ScopeContext:
             dept_ids.update(int(item) for item in children)
 
     project_ids: set[int] = set()
-    if DataScope.PROJECT.value in scopes or not scopes.issubset({DataScope.SELF.value}):
+    if DataScope.PROJECT.value in scopes or not scopes.issubset(
+        {DataScope.SELF.value, DataScope.CUSTOMER.value}
+    ):
         managed = db.execute(
             select(Project.id).where(Project.company_id == user.company_id, Project.manager_id == user.id)
         ).scalars()
@@ -151,6 +153,8 @@ def scope_condition(
     if DataScope.PROJECT.value in ctx.scopes and project_col is not None and ctx.project_ids:
         branches.append(project_col.in_(ctx.project_ids))
     if DataScope.SELF.value in ctx.scopes and creator_col is not None:
+        branches.append(creator_col == ctx.user_id)
+    if DataScope.CUSTOMER.value in ctx.scopes and creator_col is not None:
         branches.append(creator_col == ctx.user_id)
 
     if branches:

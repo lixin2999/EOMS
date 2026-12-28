@@ -1,6 +1,6 @@
 #!/bin/sh
 # ---------------------------------------------------------------------------
-# EOMS 容器入口：等待数据库 → 执行迁移（PG 咨询锁串行化）→ 可选演示数据 → 启动进程
+# EOMS 容器入口：等待数据库 → 执行迁移（PG 咨询锁串行化）→ 启动进程
 # 所有业务进程均通过 exec 接管 PID 1，保证信号（SIGTERM）可正常优雅退出。
 # ---------------------------------------------------------------------------
 set -eu
@@ -63,11 +63,6 @@ with engine.connect() as conn:
         conn.execute(text("SELECT pg_advisory_unlock(:lock_id)"), {"lock_id": MIGRATION_LOCK_ID})
 sys.exit(code)
 PY
-fi
-
-if [ "${EOMS_SEED_ON_START:-false}" = "true" ]; then
-    echo "[entrypoint] 初始化演示数据（默认检测到已有数据会跳过）"
-    python scripts/seed.py
 fi
 
 echo "[entrypoint] 启动：$*"

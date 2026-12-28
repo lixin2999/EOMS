@@ -1,6 +1,6 @@
 # 企业运营管理系统（EOMS）概要设计文档
 
-**版本**：V1.0  **日期**：2026-11-16  **状态**：评审稿
+**版本**：V1.6.0  **日期**：2026-12-25  **状态**：发布基线
 **技术基线**：Python 3.12 / FastAPI / PostgreSQL 16 / Redis 7 / Docker Compose / 单工程（Monorepo）
 
 ---
@@ -8,17 +8,19 @@
 ## 1. 项目概述
 
 ### 1.1 建设目标
-构建一套面向中小型企业的一体化运营管理系统，把「日常审批 — 项目全生命周期 — 供应商 — 成本核算 — 经营报表」串成一条数据闭环：审批单据与项目、合同、供应商强关联，费用自动归集到项目，项目损益自动汇总为公司经营报表，消除 Excel 台账与数据孤岛。
+构建一套面向中小型企业的一体化运营管理系统，把「日常审批 — 客户管理 — 统一合同 — 项目全生命周期 — 供应商 — 应收应付与成本核算 — 经营报表」串成一条数据闭环：审批单据与客户、合同、项目、供应商强关联，费用自动归集到项目，应收应付与核销统一口径，项目损益自动汇总为公司经营报表，消除 Excel 台账与数据孤岛。
 
 ### 1.2 业务范围
 | 域 | 核心能力 |
 |---|---|
-| 日常审批 | 报销、请假、文件（用印/发文/制度）审批，四级流程：发起人→负责人→经理→董事 |
+| 日常审批 | 报销、请假、文件（用印/发文/制度）、合同、客户资料变更、客户交接审批，四级流程：发起人→负责人→经理→董事（按金额/条款等条件升级） |
+| 客户管理（CRM） | 客户档案与查重、联系人加密脱敏、跟进、线索/商机/销售漏斗与转立项、公海与认领/释放、交接、黑名单、信用与应收、投诉与满意度、360° 视图、休眠扫描 |
 | 项目管理 | 立项、策划、计划、执行、收尾五阶段全过程管理 |
-| 供应商管理 | 供应商档案、资质、合同、参与项目、评价与分级 |
-| 成本管理 | 计收、收款、付款、报销四类单据的项目费用核算与预算对比 |
-| 企业运营 | 营收、现金流、利润三类报表及多维汇总 |
-| 平台能力 | 组织、用户、角色权限、数据隔离、审计、文件、通知、字典 |
+| 统一合同中心 | 销售/采购/框架/租赁/劳务/其他六类合同，相对方、项目分摊、收付款计划、附件、用印、变更、状态流、风险与待办 |
+| 供应商管理 | 供应商档案、资质（多文件）、参与项目、评价与分级 |
+| 应收应付与成本 | 应收/应付台账、收款/付款核销、计收/收款/付款/报销四类单据的项目费用核算、预算对比、期间关账 |
+| 企业运营 | 12 类经营报表（含客户营收、应收账龄、合同执行、客户集中度、销售漏斗）及多维分析与快照 |
+| 平台能力 | 组织、用户、角色权限、数据域、审计、文件、通知、字典、菜单与流程种子 |
 
 ### 1.3 设计约束
 - 单工程部署，不拆微服务；模块化分层，保证后期可拆分。
@@ -27,7 +29,10 @@
 - 审批流四级可配置（可裁剪为二级/三级），不硬编码在业务代码中。
 
 ### 1.4 角色（预置）
-发起人（员工）、部门负责人、财务专员、项目经理、采购专员、总经理/经理、董事、系统管理员、审计员。
+系统内置 14 个角色：
+- 管理与职能：系统管理员（ADMIN）、董事（DIRECTOR）、经理（MANAGER）、部门负责人（DEPT_LEADER）、财务专员（FINANCE）、项目经理（PM）、采购专员（PURCHASE）、审计员（AUDITOR）、员工（EMPLOYEE）；
+- 客户与合同：销售（SALES，数据域仅本人创建客户）、销售经理（SALES_MANAGER，部门及下级）、合同管理员（CONTRACT_ADMIN，公司级）；
+- 应收应付：应收会计（AR_ACCOUNTANT，公司级）、应付会计（AP_ACCOUNTANT，公司级）。
 
 ---
 
@@ -38,7 +43,7 @@
 接入层  Nginx（反向代理/TLS/限流）
         │
 应用层  FastAPI（REST API + 统一中间件：鉴权/数据域/日志/异常/幂等）
-        │  ├─ 领域服务层（approval / project / vendor / cost / report / iam）
+        │  ├─ 领域服务层（approval / customer / contract / project / vendor / cost / report / iam）
         │  ├─ 工作流引擎（自研轻量状态机 + 任务队列）
         │  └─ 定时任务（Celery Beat：预算预警、报表快照、超时催办）
 数据层  PostgreSQL 16（业务数据） | Redis 7（缓存/分布式锁/任务队列）
@@ -70,9 +75,9 @@ eoms/
 │  ├─ models/            # SQLAlchemy 实体（按域分包）
 │  ├─ schemas/           # Pydantic DTO
 │  ├─ repositories/      # 数据访问（含数据域过滤）
-│  ├─ services/          # 领域服务：iam/approval/project/vendor/cost/report
+│  ├─ services/          # 领域服务：iam/approval/customer/contract/project/vendor/cost/report
 │  ├─ workflow/          # 流程定义、状态机、任务分派、事件钩子
-│  ├─ api/v1/            # 路由（auth/iam/approval/project/vendor/cost/report/file）
+│  ├─ api/v1/            # 路由（auth/iam/approval/customers/contracts/project/vendor/finance/report/file）
 │  ├─ tasks/             # Celery 任务与定时调度
 │  └─ utils/             # 编号生成、金额、加密、脱敏、导出
 ├─ alembic/              # 数据库迁移脚本
@@ -90,7 +95,7 @@ eoms/
 
 ### 3.1 认证与授权
 - 认证：账号密码（bcrypt/argon2）+ 图形验证码 → 签发 JWT（access 30min，refresh 7d，Redis 黑名单支持登出）；支持后续扩展扫码/SSO。
-- 授权模型：**RBAC + 数据域**。`用户 → 角色 → 权限点（menu/api/button）`；数据域 `scope ∈ {ALL, COMPANY, DEPT, DEPT_TREE, PROJECT, SELF}`。
+- 授权模型：**RBAC + 数据域**。`用户 → 角色 → 权限点（menu/api/button）`；数据域 `scope ∈ {ALL, COMPANY, DEPT, DEPT_TREE, PROJECT, SELF, CUSTOMER}`（`CUSTOMER` 按创建人隔离，用于销售客户数据域）。内置角色、权限点、菜单与流程种子由 `app/services/iam/bootstrap.py` 统一维护并可幂等补齐。
 - 数据隔离实现（双保险）：
   1. 应用层：`DataScopeFilter` 依当前用户角色自动注入 `WHERE` 条件（`company_id/dept_id/project_id/creator_id`）；
   2. 数据库层：PostgreSQL Row-Level Security 作为兜底（会话变量 `app.user_id/app.scope`）。
@@ -108,6 +113,15 @@ eoms/
 | `sys_audit_log` | id, user_id, action, target_type, target_id, before_json, after_json, ip, ua, created_at |
 | `sys_file` | id, biz_type, biz_id, name, path, size, hash, uploader_id |
 | `sys_dict` / `sys_config` | 字典项、系统参数（如审批超时时长、预算预警阈值） |
+| `sys_customer` | id, company_id, code, name, type, industry, tax_no, level, status(LEAD/ACTIVE/DORMANT/BLACKLIST), owner_user_id, credit_limit, payment_term_days, source, tags |
+| `customer_contact` / `customer_follow` | 联系人（手机号/邮箱加密）、跟进记录（方式、时间、内容） |
+| `customer_lead` / `customer_opportunity` | 线索与商机（阶段、金额、负责人、客户、预计成交日期） |
+| `customer_handover` / `customer_credit` / `customer_complaint` / `customer_satisfaction` | 客户交接、信用、投诉闭环、满意度评价 |
+| `customer_tag` / `customer_tag_rel` | 客户标签及关联 |
+| `vd_contract` | id, no, original_no, category(SALE/PURCHASE/FRAMEWORK/LEASE/LABOR/OTHER), customer_id, vendor_id, project_id, main_project_id, name, amount, currency, sign_date, start_date, end_date, effective_date, expiry_date, status, owner_user_id, file_id |
+| `contract_party` / `contract_project` / `contract_payment_plan` | 合同相对方、项目分摊、收付款计划（方向/比例/金额/到期日/状态） |
+| `contract_attachment` / `contract_change` / `contract_todo` | 合同附件、变更记录、待办事项 |
+| `fin_receivable` / `fin_payable` / `fin_settlement` | 应收单、应付单、核销明细（来源、金额、已核销/已收付、状态、到期日） |
 
 ### 3.3 审计与合规
 - 关键操作（审批、付款、供应商资料变更、权限变更、导出）全量留痕，含变更前后差异，日志表只增不改，保留 ≥ 3 年。
@@ -130,6 +144,7 @@ eoms/
   4. `APPROVER_3` 董事（或总经理→董事，按金额阈值升级）
   5. `END` 归档（触发业务回调：写成本、更新库存/假期余额）
 - 条件路由：金额 ≥ 阈值、请假天数 ≥ N、涉密文件 → 强制升级至董事节点；低于阈值可跳过中间节点。
+- 扩展业务类型：`CONTRACT`（发起→部门负责人→经理→董事，金额 ≥ 10 万或含无限连带/排他条款时触发董事）、`CUSTOMER_CHANGE`（发起→部门负责人→经理→董事）、`HANDOVER`（发起→指定接收人确认→经理）；业务回调在审批通过后写回合同/客户状态。
 - 审批动作：同意、驳回（回上一节点/回发起人）、转办、加签、撤回（仅未开始处理时）、催办、抄送。
 - 并发与一致性：流程实例行级锁 + Redis 分布式锁，防止双人同时审批造成状态错乱；审批与业务回调用本地事务保证一致，跨服务动作用 Outbox 表 + Celery 重试。
 
@@ -184,30 +199,52 @@ eoms/
 
 ---
 
-## 6. 供应商管理模块
+## 6. 供应商与统一合同中心
 
-### 6.1 功能设计
+### 6.1 供应商管理
 - **准入**：供应商注册/录入 → 资质审核（营业执照、开户许可、行业资质、法人身份）→ 审批通过入库；支持黑名单。
-- **档案**：基本信息、联系人、银行账户（加密）、资质证照（附件 + 有效期提醒）、分类（分包/材料/服务/租赁）、分级（A/B/C）。
-- **合同关联**：合同主档（甲乙方、金额、币种、起止、付款条款、附件），一个供应商 ↔ 多合同，合同 ↔ 多项目（多对多）。
+- **档案**：基本信息、联系人、银行账户（加密）、资质证照（支持任意类型多文件附件 `file_ids_json` + 有效期提醒）、分类（分包/材料/服务/租赁）、分级（A/B/C）。
 - **项目关联**：供应商参与项目记录（角色、合同额、已付、结算额、评价分）。
 - **评价与考核**：按项目交付质量/进度/配合度打分，自动计算综合分与等级，形成年度评价报告。
 - **风险提醒**：证照到期、合同到期、逾期未交付、付款超预算预警。
 
-### 6.2 关键表
+### 6.2 统一合同中心
+- **统一主档**：合同主档沿用 `vd_contract`，通过 `category` 区分销售/采购/框架/租赁/劳务/其他六类；系统编号规则 `HT-年份-公司码-类别码-流水`，支持独立填写原合同编号 `original_no`。
+- **四层结构**：相对方（客户/供应商/其他，角色甲方/乙方/丙方，可设置主相对方与联系人快照）、项目分摊（合同 ↔ 多项目）、收付款计划（方向收款/付款、比例/金额、到期日、计划状态）、附件（多文件）。
+- **生命周期**：草稿 → 审批中 → 已签署/生效 → 执行中 → 变更中 → 已到期/已完成/已终止/已归档；提交审批、用印登记、激活执行、标记到期、终止、状态调整均留痕。
+- **审批与校验**：`CONTRACT` 流程按金额 ≥ 10 万或无限连带/排他条款触发董事；提交时校验相对方存在且非黑名单、关联项目未关闭、付款计划合计与合同金额容差 0.01；非草稿合同仅允许修改非关键字段，关键字段通过合同变更流程修改。
+- **变更与联动**：变更类型含金额/进度/条款/终止；采购合同（`PURCHASE`）激活后按付款计划自动生成应付（无计划按合同整体，幂等）；销售等合同联动收款/付款。
+- **风险与待办**：合同 45 天内到期与超付风险提示；合同待办事项、定时到期巡检与待办扫描。
+- **原合同编号**：`vd_contract.original_no` 与 `pm_project.original_no` 支持映射历史/线下编号并参与检索。
+
+### 6.3 关键表
 | 表 | 关键字段 |
 |---|---|
 | `vd_vendor` | id, code, name, tax_no, type, level, status(ACTIVE/BLACKLIST/PENDING), owner_user_id, intro |
 | `vd_vendor_contact` | vendor_id, name, title, phone_enc, email |
 | `vd_vendor_bank` | vendor_id, bank_name, account_no_enc, account_name, is_default |
-| `vd_vendor_license` | vendor_id, name, no, file_id, valid_from, valid_to |
-| `vd_contract` | id, no, vendor_id, project_id(nullable), name, amount, currency, sign_date, start_date, end_date, pay_terms_json, file_id, status |
+| `vd_vendor_license` | vendor_id, name, no, file_id, file_ids_json, valid_from, valid_to |
+| `vd_contract` | id, no, original_no, category, vendor_id, customer_id, project_id, main_project_id, name, amount, currency, sign_date, start_date, end_date, effective_date, expiry_date, pay_terms_json, file_id, status, owner_user_id |
+| `contract_party` | contract_id, party_type(CUSTOMER/VENDOR/OTHER), party_id, role(PARTY_A/B/C), is_main, name, contact_snapshot |
+| `contract_project` | contract_id, project_id, ratio/amount |
+| `contract_payment_plan` | contract_id, seq, direction(RECEIVE/PAY), name, ratio, amount, due_date, status |
+| `contract_attachment` / `contract_change` / `contract_todo` | 合同附件、变更记录（类型/前后快照/审批状态）、待办事项 |
 | `vd_vendor_project` | vendor_id, project_id, contract_id, role, contract_amount, paid_amount, settled_amount, score |
 | `vd_evaluation` | id, vendor_id, project_id, evaluator_id, quality_score, schedule_score, cooperate_score, total_score, comment, eval_date |
 
+> 客户主档（`sys_customer`）及 CRM 子表（联系人、跟进、线索、商机、信用、交接、投诉、满意度、标签）见 3.2 节与 6.4 节；合同相对方可直接关联客户或供应商。
+
+### 6.4 客户管理（CRM）设计要点
+- **客户主档**：沿用 `sys_customer` 并扩展行业、来源、信用额度、账期、标签、负责人等字段；支持企业/政府/个人类型、战略/A/B/C 等级与线索/活跃/休眠/黑名单状态；新建仅允许线索或活跃，名称与统一社会信用代码（个人客户姓名+手机号）参与查重，提供 `/customers/duplicate-check` 查重接口。
+- **联系人安全**：联系人手机号/邮箱加密存储，列表与详情默认脱敏；`customer:contact:view_plain` 权限可调用明文接口并写入 `VIEW_CUSTOMER_CONTACT_PLAIN` 审计。
+- **销售过程**：跟进记录与统计；线索/商机及六阶段漏斗；商机转立项支持预览校验与转换；销售漏斗报表按阶段/负责人汇总。
+- **客户流转**：负责人变更走 `HANDOVER` 交接流程（接收人确认→经理）；关键字段变更走 `CUSTOMER_CHANGE`；加黑名单走审批、解除黑名单直接操作；公海池与认领/释放、客户停用（需无在途合同/项目）；休眠扫描任务按 180 天无跟进标记休眠。
+- **客户价值**：信用与应收汇总联动应收单；客户 360° 视图聚合联系人、跟进、合同、项目、应收、投诉与满意度；投诉状态与满意度评价、客户/联系人导出均留痕。
+- **数据域**：新增 `CUSTOMER` 数据域（按创建人过滤），销售默认仅本人客户，销售经理为部门及下级，合同管理员/财务/董事等为全公司或对应范围。
+
 ---
 
-## 7. 成本管理模块
+## 7. 成本、应收应付与预算模块
 
 ### 7.1 核算模型
 四类源单据统一归集到「**项目 + 费用科目 + 期间**」三维：
@@ -218,6 +255,8 @@ eoms/
 | 收款 | 现金流入 | 财务收款登记（关联合同/客户） | 计入现金流，不直接确认收入 |
 | 付款 | 现金流出 | 合同付款申请（关联供应商） | 计入成本与现金流 |
 | 报销费用 | 费用 | 审批通过的报销单 | 按费用科目计入项目成本 |
+
+计收确认支持自动生成应收单（按客户账期计算到期日），采购合同激活自动生成应付单；收款/付款通过核销明细与应收/应付联动。
 
 统一台账表 `fin_cost_record`：
 `id, project_id, biz_type(RECEIVABLE/RECEIPT/PAYMENT/EXPENSE), biz_id, account_code(费用科目), amount, currency, occur_date, period(YYYY-MM), vendor_id, contract_id, applicant_id, source_no, status, created_at`
@@ -230,7 +269,15 @@ eoms/
 - **期间管理**：支持月度关账（`fin_period` 状态：开放/关账），关账后禁止写入该期间数据。
 
 ### 7.3 关键表
-`fin_account`（科目树）、`fin_budget`、`fin_cost_record`、`fin_payment`（付款申请，含供应商/合同/分期）、`fin_receipt`（收款登记）、`fin_revenue_confirm`（计收确认）、`fin_period`、`fin_project_pnl`（项目损益快照）。
+`fin_account`（科目树）、`fin_budget`、`fin_cost_record`、`fin_payment`（付款申请，含供应商/合同/应付/分期）、`fin_receipt`（收款登记）、`fin_revenue_confirm`（计收确认）、`fin_receivable`（应收单）、`fin_payable`（应付单）、`fin_settlement`（核销明细）、`fin_period`、`fin_project_pnl`（项目损益快照）。
+
+### 7.4 应收、应付与核销
+- **应收单 `fin_receivable`**：字段含客户、合同、项目、金额、已收金额、预收金额、到期日、状态；状态为待核销 `OPEN`、部分核销 `PARTIAL`、已结清 `SETTLED`、已逾期 `OVERDUE`、已取消 `CANCELED`；到期日未填时按客户账期 `payment_term_days` 自动计算。
+- **应付单 `fin_payable`**：字段含供应商、合同、项目、金额、已付金额、到期日、来源类型/来源单据与状态（同应收状态集）；采购合同激活时按付款计划（无计划按合同整体）按来源幂等生成。
+- **核销明细 `fin_settlement`**：记录收款/付款单据与应收/应付单的核销金额、业务类型（收款核销 `RECEIPT` / 付款核销 `PAYMENT`）与日期；核销明细仅提供只读查询接口，由收款登记与付款执行自动生成。
+- **核销规则**：收款可指定应收单核销，校验收款客户与应收/合同一致，超出应收余额部分记入预收 `advance_amount`；付款可指定应付单核销并校验余额/供应商/合同匹配，未指定时按合同/供应商 FIFO 自动核销；作废收款同步冲回应收核销与预收。
+- **逾期与提醒**：定时任务标记逾期应收/应付；报表提供应收账龄分析与客户营收分析；工作台展示应收/应付余额。
+- **页面入口**：前端路由 `/finance/receivables`、`/finance/payables`、`/finance/settlements`（需 `finance:view` 及对应管理权限）；当前左侧菜单未预置入口，可直接访问路由，或通过收款/付款管理、核销记录页跳转按钮及收付款表单选择核销对象进入。
 
 ---
 
@@ -246,9 +293,14 @@ eoms/
 | 项目损益表 | 项目 | 预算 vs 实际、偏差率、里程碑达成 |
 | 供应商支出分析 | 供应商/类别 | 合同额、已付、占比、评价分 |
 | 审批效率报表 | 部门/流程 | 平均审批时长、超时率、驳回率 |
+| 客户营收分析（`CUSTOMER_REVENUE`） | 客户/行业/等级/期间 | 合同额、计收、收款、毛利率、同比 |
+| 应收账龄分析（`RECEIVABLE_AGING`） | 客户/账龄期间 | 应收余额、逾期金额与账龄分布 |
+| 合同执行与履约（`CONTRACT_EXEC`） | 类别/明细 | 合同金额、执行率、收付款、履约与到期风险 |
+| 客户集中度（`CUSTOMER_CONCENTRATION`） | 客户 | 客户营收/合同占比、集中度 |
+| 销售漏斗（`SALES_FUNNEL`） | 阶段/负责人 | 线索/商机各阶段数量、金额与转化率 |
 
 ### 8.2 实现方式
-- **计算策略**：明细实时查 + 汇总日/月快照（`rpt_snapshot` 表，Celery 定时跑批），报表查询走快照，保证秒级响应。
+- **计算策略**：明细实时查 + 汇总日/月快照（`rpt_snapshot` 表，Celery 定时跑批，当前 12 类报表），报表查询优先取快照，兼顾口径与响应速度；新报表支持 `group_by` 维度分组。
 - **口径一致**：所有指标口径集中在 `report/metrics.py` 定义（单一事实来源），API 与导出共用。
 - **数据权限**：报表同样受数据域约束——部门经理只见本部门及下属部门，PM 只见自己项目，董事/管理员可见全公司。
 - **输出**：在线图表（ECharts）+ Excel/PDF 导出（导出行为写审计日志）。
@@ -270,9 +322,11 @@ eoms/
   - `/workflow/*`：流程定义、实例、我的待办/已办、审批动作
   - `/approval/expenses|leaves|documents/*`：三类单据 CRUD 与提交
   - `/projects/*`：项目、WBS、任务、里程碑、变更、验收
-  - `/vendors/*`、`/contracts/*`：供应商与合同
-  - `/finance/costs|payments|receipts|budgets/*`
-  - `/reports/*`：overview、revenue、cashflow、profit、project-pnl
+  - `/vendors/*`：供应商准入、档案、资质、评价
+  - `/customers/*`：客户档案、查重、公海、标签、联系人、跟进、线索/商机、交接、黑名单、投诉/满意度、360° 视图、导出
+  - `/contracts/*`：统一合同列表/创建/导出、风险、详情/更新、提交/用印/激活/状态、变更、附件、付款计划、项目分摊、付款记录、待办
+  - `/finance/costs|payments|receipts|revenue|receivables|payables|settlements|budgets|periods|accounts/*`
+  - `/reports/*`：12 类报表（overview、revenue、cashflow、profit、project-pnl、vendor-spend、approval-efficiency、customer-revenue、receivable-aging、contract-exec、customer-concentration、sales-funnel）与导出/快照
   - `/files/*`：上传、下载（鉴权 + 有效期签名 URL）
 
 ---
@@ -311,8 +365,8 @@ services:
 - CI/CD：Git 提交 → Lint（ruff/mypy）→ 测试 → 构建镜像 → 迁移（`alembic upgrade head`）→ 滚动更新 → 冒烟测试。
 - 环境：dev / staging / prod 三套，配置隔离，prod 数据脱敏后才可用于测试。
 
-### 11.2 数据初始化
-`scripts/seed.py` 预置：公司/部门/角色/权限、审批流程定义（四级默认版）、费用科目字典、供应商分类、示例管理员账号（首次登录强制改密）。
+### 11.2 系统初始化
+数据库通过 `alembic upgrade head` 建表与迁移（当前 head 为 `e1f2a3b4c5d6`，其中 `d9e4f2a6b8c1` 含 CRM/统一合同中心/应收应付表、历史回填、权限流程种子与 RLS 策略）；首次部署后执行 `scripts/create_super_admin.py`，通过 `app/services/iam/bootstrap.py` 幂等补齐权限点、14 个内置角色、客户/合同菜单、流程定义种子与授权，并创建公司、根部门及首个超级管理员。系统不写入任何演示业务数据或默认密码，管理员首次登录强制改密；升级已有库时由迁移与初始化脚本共同补齐新增权限/角色/流程，并需重启 worker/beat 加载新增任务。
 
 ---
 
@@ -327,7 +381,13 @@ services:
 5. 财务付款登记 → 更新报销单状态为「已付款」→ 现金流报表数据生效。
 
 **项目收尾与损益**
-验收审批通过 → 生成最终计收确认 → 核对收款/付款/报销完整性 → 生成 `fin_project_pnl` 快照 → 项目状态置「已关闭」→ 资料打包归档。
+验收审批通过 → 生成最终计收确认（自动生成应收单）→ 核对收款/付款/报销完整性 → 生成 `fin_project_pnl` 快照 → 项目状态置「已关闭」→ 资料打包归档。
+
+**合同审批与应付生成**
+合同草稿提交 → 校验相对方/黑名单/项目/付款计划合计 → `CONTRACT` 流程（按金额 ≥ 10 万或无限连带/排他条款触发董事）→ 审批通过后办理用印登记、激活执行 → 采购合同按付款计划幂等生成 `fin_payable`；付款执行时核销指定应付单或 FIFO 自动核销。
+
+**收款核销与账龄**
+登记收款（可选应收单）→ 校验收款客户与应收/合同一致 → 写入收款成本流水并生成 `fin_settlement` 核销明细，多收部分记入预收 → 应收状态按已收/到期刷新，定时任务标记逾期 → 应收账龄/客户营收报表与客户 360° 视图汇总展示。
 
 ---
 
@@ -352,6 +412,19 @@ services:
 - 项目阶段：`LAUNCH / PLAN / PLAN_CONFIRMED / EXECUTE / CLOSE / ARCHIVED`
 - 供应商状态：`PENDING / ACTIVE / SUSPENDED / BLACKLIST`
 - 费用类型：`TRAVEL / ENTERTAIN / OFFICE / SUBCONTRACT / MATERIAL / OTHER`
-- 资金方向：`RECEIVABLE（计收）/ RECEIPT（收款）/ PAYMENT（付款）/ EXPENSE（报销）`
+- 资金方向（成本）：`RECEIVABLE（计收）/ RECEIPT（收款）/ PAYMENT（付款）/ EXPENSE（报销）`
+- 数据域：`ALL / COMPANY / DEPT / DEPT_TREE / PROJECT / SELF / CUSTOMER`
+- 审批业务类型：`EXPENSE / LEAVE / DOCUMENT / PROJECT_INITIATION / PROJECT_CHANGE / PROJECT_ACCEPTANCE / VENDOR_ONBOARD / CONTRACT / CUSTOMER_CHANGE / HANDOVER`
+- 客户类型：`ENTERPRISE / GOV / PERSON`；客户等级：`STRATEGY / A / B / C`；客户状态：`LEAD / ACTIVE / DORMANT / BLACKLIST`
+- 商机阶段：`NEW / QUALIFIED / OPPORTUNITY / QUOTED / WON / LOST`
+- 合同类别：`SALE / PURCHASE / FRAMEWORK / LEASE / LABOR / OTHER`
+- 合同状态：`DRAFT / APPROVING / ACTIVE / SIGNED / EXECUTING / CHANGING / EXPIRED / COMPLETED / TERMINATED / ARCHIVED`
+- 相对方类型/角色：`CUSTOMER / VENDOR / OTHER`；`PARTY_A / PARTY_B / PARTY_C`
+- 收付款计划方向/状态：`RECEIVE / PAY`；`UNPAID / PARTIAL / PAID / OVERDUE`
+- 应收/应付状态：`OPEN / PARTIAL / SETTLED / OVERDUE / CANCELED`
+- 核销业务类型：`RECEIPT（收款核销）/ PAYMENT（付款核销）`
+- 合同变更类型：`AMOUNT / SCHEDULE / CLAUSE / TERMINATE`；用印状态：`UNSEALED / PENDING / SEALED / VOID`
+- 投诉状态：`OPEN / CLOSED`；交接状态：`PENDING / APPROVED / REJECTED / CANCELED`
+- 报表代码：`OVERVIEW / REVENUE / CASHFLOW / PROFIT / PROJECT_PNL / VENDOR_SPEND / APPROVAL_EFFICIENCY / CUSTOMER_REVENUE / RECEIVABLE_AGING / CONTRACT_EXEC / CUSTOMER_CONCENTRATION / SALES_FUNNEL`
 
 ---

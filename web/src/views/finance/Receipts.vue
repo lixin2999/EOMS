@@ -107,10 +107,28 @@
             <el-option v-for="project in meta.projectOptions" :key="project.id" :label="project.name" :value="project.id" />
           </el-select>
         </el-form-item>
+        <el-form-item label="核销应收">
+          <el-select
+            v-model="form.receivable_id"
+            filterable
+            clearable
+            style="width: 100%"
+            placeholder="可不指定，按客户/合同 FIFO 自动核销"
+            @change="onReceivableChange"
+          >
+            <el-option
+              v-for="item in receivableOptions"
+              :key="item.id"
+              :label="`${item.no}｜${item.customer_name || '客户'}｜未核销 ￥${Number(item.open_amount || 0).toFixed(2)}`"
+              :value="item.id"
+            />
+          </el-select>
+          <div class="form-tip">选择后自动带入客户、合同、项目与未核销金额；收款金额不超过核销余额部分自动核销，多收部分挂预收。</div>
+        </el-form-item>
         <el-row :gutter="12">
           <el-col :span="12">
             <el-form-item label="客户">
-              <el-select v-model="form.customer_id" filterable clearable style="width: 100%" placeholder="默认项目客户">
+              <el-select v-model="form.customer_id" filterable clearable style="width: 100%" placeholder="默认项目客户" @change="onCustomerChange">
                 <el-option v-for="customer in customers" :key="customer.id" :label="customer.name" :value="customer.id" />
               </el-select>
             </el-form-item>
@@ -194,6 +212,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { financeApi, iamApi } from '@/api'
@@ -206,6 +225,7 @@ import { labelOf, PAYMENT_METHODS } from '@/utils/constants'
 
 const RECEIPT_STATUS = { REGISTERED: '已登记', CANCELED: '已作废' }
 
+const route = useRoute()
 const auth = useAuthStore()
 const meta = useMetaStore()
 
@@ -218,8 +238,18 @@ const pageSize = ref(20)
 const filters = ref({ project_id: null })
 const dateRange = ref([])
 const customers = ref([])
+const receivables = ref([])
 
 const canReceipt = computed(() => auth.can('finance:receipt'))
+const receivableOptions = computed(() =>
+  receivables.value.filter((item) => {
+    if (!['OPEN', 'PARTIAL', 'OVERDUE'].includes(item.status)) return false
+    if (Number(item.open_amount || 0) <= 0) return false
+    if (item.id === form.value.receivable_id) return true
+    if (form.value.customer_id && item.customer_id && item.customer_id !== form.value.customer_id) return false
+    return true
+  })
+)
 const pageAmount = computed(() =>
   rows.value.filter((item) => item.status === 'REGISTERED').reduce((sum, item) => sum + Number(item.amount || 0), 0)
 )
@@ -243,6 +273,7 @@ function emptyForm() {
     project_id: null,
     customer_id: null,
     contract_id: null,
+    receivable_id: null,
     amount: 0,
     currency: 'CNY',
     receipt_date: today(),
@@ -299,15 +330,58 @@ async function loadCustomers() {
   }
 }
 
+async function loadReceivables() {
+  try {
+    const data = await financeApi.receivables({ page: 1, page_size: 200 })
+    receivables.value = data.items || []
+  } catch {
+    receivables.value = []
+  }
+}
+
 async function openCreate() {
   form.value = emptyForm()
   createVisible.value = true
-  if (!customers.value.length) await loadCustomers()
+  const tasks = []
+  if (!customers.value.length) tasks.push(loadCustomers())
+  if (!receivables.value.length) tasks.push(loadReceivables())
+  if (tasks.length) await Promise.allSettled(tasks)
+}
+
+function applyReceivable(receivableId) {
+  const item = receivables.value.find((entry) => entry.id === receivableId)
+  if (!item) return
+  form.value.customer_id = item.customer_id || form.value.customer_id
+  form.value.contract_id = item.contract_id || null
+  if (item.project_id) form.value.project_id = item.project_id
+  form.value.amount = Number(item.open_amount || 0)
+  if (item.currency) form.value.currency = item.currency
+}
+
+function onReceivableChange(receivableId) {
+  if (!receivableId) return
+  applyReceivable(receivableId)
+}
+
+function onCustomerChange(customerId) {
+  if (!form.value.receivable_id) return
+  const item = receivables.value.find((entry) => entry.id === form.value.receivable_id)
+  if (item && item.customer_id && item.customer_id !== customerId) {
+    form.value.receivable_id = null
+  }
 }
 
 function onProjectChange(projectId) {
   const project = (meta.projectOptions || []).find((item) => item.id === projectId)
-  if (project?.customer_id) form.value.customer_id = project.customer_id
+  if (project?.customer_id) {
+    form.value.customer_id = project.customer_id
+    if (form.value.receivable_id) {
+      const item = receivables.value.find((entry) => entry.id === form.value.receivable_id)
+      if (item && item.customer_id && item.customer_id !== project.customer_id) {
+        form.value.receivable_id = null
+      }
+    }
+  }
 }
 
 async function saveCreate() {
@@ -326,6 +400,7 @@ async function saveCreate() {
       ...form.value,
       customer_id: form.value.customer_id || null,
       contract_id: form.value.contract_id || null,
+      receivable_id: form.value.receivable_id || null,
       amount: Number(form.value.amount),
       receipt_date: form.value.receipt_date || null,
       remark: form.value.remark || null
@@ -362,6 +437,12 @@ async function openDetail(row) {
 
 onMounted(async () => {
   await meta.ensure()
-  await Promise.allSettled([load(), loadCustomers()])
+  await Promise.allSettled([load(), loadCustomers(), loadReceivables()])
+  const targetId = Number(route.query.receivable_id || 0)
+  if (targetId && canReceipt.value) {
+    await openCreate()
+    form.value.receivable_id = targetId
+    applyReceivable(targetId)
+  }
 })
 </script>

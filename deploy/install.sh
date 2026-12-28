@@ -6,20 +6,17 @@
 #   1. 安装 Docker Engine + Compose v2（可选国内镜像源）；
 #   2. 自动生成 .env，随机生成全部密钥（不会覆盖已有 .env）；
 #   3. 构建镜像、启动全部服务并等待健康检查通过；
-#   4. 首次部署可按需初始化演示数据；
-#   5. 安装 eoms 运维命令（/usr/local/bin/eoms）。
+#   4. 安装运维命令（/usr/local/bin/eoms）。
 #
 # 用法（在仓库根目录执行）：
 #   sudo bash deploy/install.sh
-#   sudo bash deploy/install.sh --port 8080 --seed --cn-mirror
+#   sudo bash deploy/install.sh --port 8080 --cn-mirror
 #   sudo bash deploy/install.sh --origin https://eoms.example.com
 #
 # 常用参数：
 #   --port N          Nginx 对外端口，默认 80
 #   --domain FQDN     对外域名（未启用 TLS 时生成 http://域名[:端口]）
 #   --origin URL      对外访问地址，如 https://eoms.example.com
-#   --seed            强制初始化演示数据（已有 .env 时默认不初始化）
-#   --no-seed         不初始化演示数据
 #   --minimal         不启动 Prometheus/Grafana/Loki/Promtail
 #   --monitoring      启动监控组件（默认）
 #   --cn-mirror       使用阿里云 Docker 源并配置镜像加速与 pip/npm 国内源
@@ -58,7 +55,7 @@ die() {
 }
 
 usage() {
-    sed -n '2,28p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
+    sed -n '2,25p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//'
 }
 
 # 帮助信息无需 root 权限
@@ -83,7 +80,6 @@ fi
 HTTP_PORT=80
 DOMAIN=""
 ORIGIN=""
-DO_SEED="auto"
 MONITORING=1
 MONITORING_SET=0
 CN_MIRROR=0
@@ -124,14 +120,6 @@ while [[ $# -gt 0 ]]; do
         --origin=*)
             ORIGIN="${1#*=}"
             ORIGIN_SET=1
-            shift
-            ;;
-        --seed)
-            DO_SEED=1
-            shift
-            ;;
-        --no-seed)
-            DO_SEED=0
             shift
             ;;
         --minimal)
@@ -685,21 +673,6 @@ if ! wait_health 360; then
     die "服务未在预期时间内就绪，请根据上方日志排查"
 fi
 
-# 首次部署默认初始化演示数据；已有 .env 时需显式 --seed
-if [[ $DO_SEED == "auto" ]]; then
-    [[ $ENV_CREATED -eq 1 ]] && DO_SEED=1 || DO_SEED=0
-fi
-
-SEEDED=0
-if (( DO_SEED )); then
-    log "初始化演示数据（幂等，已有数据会跳过）..."
-    if docker compose exec -T api python scripts/seed.py; then
-        SEEDED=1
-    else
-        warn "演示数据初始化失败，可稍后执行：eoms seed"
-    fi
-fi
-
 # ---------------------------------------------------------------------------
 # 4. 安装运维命令
 # ---------------------------------------------------------------------------
@@ -726,20 +699,12 @@ cat <<EOF
   监控组件 : $([[ -n $PROFILES ]] && echo "已启用（推荐 SSH 隧道访问 Grafana 127.0.0.1:${GRAFANA_PORT:-3000}）" || echo "未启用")
 EOF
 
-if (( SEEDED )); then
-    cat <<'EOF'
+cat <<'EOF'
 
-  演示账号 : admin / Eoms@2026（首次登录需修改密码）
-  其他账号 : director / manager / leader / pm / finance / purchase / employee / auditor
-  上线前请务必修改 admin 密码，并禁用不需要的演示账号。
+  系统不会写入任何演示数据或默认账号。首次登录前请在项目目录执行以下命令初始化超级管理员：
+    docker compose exec api python scripts/create_super_admin.py --company-code EOMS --company-name "公司名称" --username admin
+  命令会交互输入密码并创建公司、根部门、内置角色、权限点与超级管理员账号。
 EOF
-else
-    cat <<'EOF'
-
-  当前未初始化演示数据。空库无法登录，可执行：
-    eoms seed
-EOF
-fi
 
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
     warn "检测到 ufw 已启用，如无法访问请执行：ufw allow $HTTP_PORT/tcp"

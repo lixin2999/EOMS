@@ -1,4 +1,4 @@
-"""测试基座：独立 SQLite 库 + 内存缓存 + 本地存储，复用 seed 演示数据。
+"""测试基座：独立 SQLite 库 + 内存缓存 + 本地存储，构造固定回归数据。
 
 必须在导入任何 app 模块之前写入环境变量，避免 settings/engine 提前初始化。
 """
@@ -40,9 +40,9 @@ from sqlalchemy import select  # noqa: E402
 
 @pytest.fixture(scope="session", autouse=True)
 def seeded_database() -> None:
-    from scripts import seed
+    from tests.support import seed_fixtures
 
-    seed.run(reset=True, snapshots=True)
+    seed_fixtures.run(reset=True, snapshots=True)
 
 
 @pytest.fixture(scope="session")
@@ -93,13 +93,13 @@ def auth(token_for):
 
 @pytest.fixture(scope="session")
 def demo(seeded_database: None) -> dict:
-    """返回演示数据中的关键 ID，避免测试硬编码。"""
+    """返回固定测试数据中的关键 ID，避免测试硬编码。"""
     from app.db.session import SessionLocal
     from app.models.iam import Company, Dept, User
     from app.models.project import Project
 
     with SessionLocal() as db:
-        company = db.execute(select(Company).where(Company.code == "DEMO")).scalar_one()
+        company = db.execute(select(Company).where(Company.code == "TEST")).scalar_one()
         projects = db.execute(select(Project).order_by(Project.id)).scalars().all()
         users = {
             user.username: user.id for user in db.execute(select(User)).scalars().all()
@@ -181,13 +181,13 @@ def outsider(seeded_database: None) -> dict:
 
 @pytest.fixture(scope="session")
 def admin_headers(seeded_database: None) -> dict[str, str]:
-    """演示数据之外的系统管理员（不受首登改密拦截），用于 IAM 管理接口测试。"""
+    """测试数据之外的系统管理员（不受首登改密拦截），用于 IAM 管理接口测试。"""
     from app.core.security import create_token, hash_password
     from app.db.session import SessionLocal
     from app.models.iam import Company, Dept, Role, User
 
     with SessionLocal() as db:
-        company = db.execute(select(Company).where(Company.code == "DEMO")).scalar_one()
+        company = db.execute(select(Company).where(Company.code == "TEST")).scalar_one()
         dept = db.execute(select(Dept).where(Dept.company_id == company.id)).scalars().first()
         role = db.execute(select(Role).where(Role.code == "ADMIN")).scalar_one()
         user = User(

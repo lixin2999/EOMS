@@ -11,13 +11,14 @@ from app.core.errors import BusinessRuleError, NotFoundError
 from app.core.pagination import PageParams
 from app.core.scope import ScopeContext, scope_condition
 from app.models.approval import Expense
-from app.models.enums import ExpenseStatus, PaymentStatus, VendorType
-from app.models.finance import Payment
+from app.models.enums import ExpenseStatus, PayableStatus, PaymentStatus, VendorType
+from app.models.finance import Payable, Payment
 from app.models.iam import User
 from app.models.project import Project
 from app.models.vendor import Contract, Vendor, VendorProject
 from app.services.approval.expense import get_expense, mark_paid
 from app.services.common import company_code, users_by_role
+from app.services.cost import payable
 from app.services.cost.budget import check_budget_alert
 from app.services.cost.ledger import ensure_period_open, record_cost_checked
 from app.services.iam.audit import snapshot, write_audit
@@ -131,6 +132,22 @@ def create_payment(db: Session, user: User, ctx: ScopeContext, payload: dict[str
             raise BusinessRuleError("合同已终止，不能付款")
         if not vendor:
             vendor = db.get(Vendor, contract.vendor_id)
+    payable_id = payload.get("payable_id")
+    if payable_id:
+        payable_row = db.get(Payable, int(payable_id))
+        if payable_row is None or payable_row.company_id != user.company_id:
+            raise BusinessRuleError("应付单不存在")
+        if payable_row.status == PayableStatus.CANCELED.value:
+            raise BusinessRuleError("应付单已取消，不能付款")
+        if vendor and payable_row.vendor_id and payable_row.vendor_id != vendor.id:
+            raise BusinessRuleError("应付单与供应商不匹配")
+        if contract and payable_row.contract_id and payable_row.contract_id != contract.id:
+            raise BusinessRuleError("应付单与合同不匹配")
+        if not vendor and payable_row.vendor_id:
+            vendor = db.get(Vendor, payable_row.vendor_id)
+        remaining = Decimal(str(payable_row.amount or 0)) - Decimal(str(payable_row.paid_amount or 0))
+        if amount > remaining:
+            raise BusinessRuleError("付款金额超过应付未付余额，超付需先审批或调整付款金额")
     if not vendor and not expense_id:
         raise BusinessRuleError("请选择供应商或关联报销单")
     if vendor and not account_code:
@@ -144,6 +161,7 @@ def create_payment(db: Session, user: User, ctx: ScopeContext, payload: dict[str
         no=next_no(db, "PAY", company_code=company_code(db, user.company_id), period=now().strftime("%Y%m")),
         vendor_id=vendor.id if vendor else None,
         contract_id=contract.id if contract else None,
+        payable_id=int(payable_id) if payable_id else None,
         expense_id=int(expense_id) if expense_id else None,
         applicant_id=user.id,
         amount=amount,
@@ -208,6 +226,7 @@ def pay_payment(db: Session, user: User, ctx: ScopeContext, payment_id: int, pay
             if payment.contract_id:
                 _sync_vendor_project(db, payment)
                 _check_contract_overrun(db, payment)
+        payable.apply_payment(db, payment, user)
     write_audit(db, user=user, action="PAY_PAYMENT", target_type="PAYMENT", target_id=payment.id)
     notify_with_email(
         db,

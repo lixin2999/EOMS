@@ -10,6 +10,7 @@ export const useMetaStore = defineStore('meta', {
     options: {
       users: [],
       depts: [],
+      customers: [],
       projects: [],
       vendors: [],
       contracts: [],
@@ -20,6 +21,7 @@ export const useMetaStore = defineStore('meta', {
   }),
   getters: {
     projectOptions: (state) => state.options.projects || [],
+    customerOptions: (state) => state.options.customers || [],
     userOptions: (state) => state.options.users || [],
     vendorOptions: (state) => state.options.vendors || [],
     contractOptions: (state) => state.options.contracts || [],

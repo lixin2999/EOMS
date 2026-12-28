@@ -138,6 +138,24 @@
         </el-row>
 
         <template v-if="form.mode === 'VENDOR'">
+          <el-form-item label="核销应付">
+            <el-select
+              v-model="form.payable_id"
+              filterable
+              clearable
+              style="width: 100%"
+              placeholder="可不指定，按合同/供应商 FIFO 自动核销"
+              @change="onPayableChange"
+            >
+              <el-option
+                v-for="item in payableOptions"
+                :key="item.id"
+                :label="`${item.no}｜${item.vendor_name || '供应商'}｜未付 ￥${Number(item.open_amount || 0).toFixed(2)}`"
+                :value="item.id"
+              />
+            </el-select>
+            <div class="form-tip">选择后自动带入供应商、合同、项目与未付余额；付款金额不得超过应付未付余额。</div>
+          </el-form-item>
           <el-row :gutter="12">
             <el-col :span="12">
               <el-form-item label="供应商">
@@ -238,6 +256,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { expenseApi, financeApi } from '@/api'
@@ -250,6 +269,7 @@ import { labelOf, PAYMENT_METHODS } from '@/utils/constants'
 
 const PAY_STATUS = { PENDING: '待付款', PAID: '已付款', CANCELED: '已取消' }
 
+const route = useRoute()
 const auth = useAuthStore()
 const meta = useMetaStore()
 
@@ -277,6 +297,18 @@ const createVisible = ref(false)
 const formRef = ref()
 const form = ref(emptyForm())
 const approvedExpenses = ref([])
+const payables = ref([])
+
+const payableOptions = computed(() =>
+  payables.value.filter((item) => {
+    if (!['OPEN', 'PARTIAL', 'OVERDUE'].includes(item.status)) return false
+    if (Number(item.open_amount || 0) <= 0) return false
+    if (item.id === form.value.payable_id) return true
+    if (form.value.vendor_id && item.vendor_id && item.vendor_id !== form.value.vendor_id) return false
+    if (form.value.contract_id && item.contract_id && item.contract_id !== form.value.contract_id) return false
+    return true
+  })
+)
 
 const detailVisible = ref(false)
 const detailLoading = ref(false)
@@ -302,6 +334,7 @@ function emptyForm() {
     project_id: null,
     vendor_id: null,
     contract_id: null,
+    payable_id: null,
     expense_id: null,
     amount: 0,
     currency: 'CNY',
@@ -337,15 +370,31 @@ function reset() {
   reload()
 }
 
+async function loadPayables() {
+  try {
+    const data = await financeApi.payables({ page: 1, page_size: 200 })
+    payables.value = data.items || []
+  } catch {
+    payables.value = []
+  }
+}
+
 async function openCreate() {
   form.value = emptyForm()
   createVisible.value = true
-  try {
-    const data = await expenseApi.list({ page: 1, page_size: 100, status: 'APPROVED' })
-    approvedExpenses.value = data.items || []
-  } catch {
-    approvedExpenses.value = []
-  }
+  const tasks = []
+  if (!payables.value.length) tasks.push(loadPayables())
+  tasks.push(
+    (async () => {
+      try {
+        const data = await expenseApi.list({ page: 1, page_size: 100, status: 'APPROVED' })
+        approvedExpenses.value = data.items || []
+      } catch {
+        approvedExpenses.value = []
+      }
+    })()
+  )
+  await Promise.allSettled(tasks)
 }
 
 function onExpenseChange(expenseId) {
@@ -355,18 +404,45 @@ function onExpenseChange(expenseId) {
   form.value.amount = Number(expense.amount_total || 0)
 }
 
+function applyPayable(payableId) {
+  const item = payables.value.find((entry) => entry.id === payableId)
+  if (!item) return
+  if (item.vendor_id) form.value.vendor_id = item.vendor_id
+  form.value.contract_id = item.contract_id || null
+  if (item.project_id) {
+    form.value.project_id = item.project_id
+  } else if (item.contract_id) {
+    const contract = (meta.contractOptions || []).find((entry) => entry.id === item.contract_id)
+    if (contract?.project_id) form.value.project_id = contract.project_id
+  }
+  form.value.amount = Number(item.open_amount || 0)
+  if (item.currency) form.value.currency = item.currency
+}
+
+function onPayableChange(payableId) {
+  if (!payableId) return
+  applyPayable(payableId)
+}
+
 function onVendorChange(vendorId) {
   if (form.value.contract_id) {
     const contract = (meta.contractOptions || []).find((item) => item.id === form.value.contract_id)
     if (contract && contract.vendor_id && contract.vendor_id !== vendorId) form.value.contract_id = null
   }
+  if (form.value.payable_id) {
+    const item = payables.value.find((entry) => entry.id === form.value.payable_id)
+    if (item && item.vendor_id && item.vendor_id !== vendorId) form.value.payable_id = null
+  }
 }
 
 function onContractChange(contractId) {
   const contract = (meta.contractOptions || []).find((item) => item.id === contractId)
-  if (!contract) return
-  if (contract.vendor_id) form.value.vendor_id = contract.vendor_id
-  if (contract.project_id) form.value.project_id = contract.project_id
+  if (contract?.vendor_id) form.value.vendor_id = contract.vendor_id
+  if (contract?.project_id) form.value.project_id = contract.project_id
+  if (form.value.payable_id) {
+    const item = payables.value.find((entry) => entry.id === form.value.payable_id)
+    if (item && contractId && item.contract_id && item.contract_id !== contractId) form.value.payable_id = null
+  }
 }
 
 async function saveCreate() {
@@ -387,6 +463,7 @@ async function saveCreate() {
     project_id: form.value.project_id,
     vendor_id: form.value.mode === 'VENDOR' ? form.value.vendor_id || null : null,
     contract_id: form.value.mode === 'VENDOR' ? form.value.contract_id || null : null,
+    payable_id: form.value.mode === 'VENDOR' ? form.value.payable_id || null : null,
     expense_id: form.value.mode === 'EXPENSE' ? form.value.expense_id : null,
     amount: Number(form.value.amount),
     currency: form.value.currency,
@@ -449,5 +526,11 @@ async function openDetail(row) {
 onMounted(async () => {
   await meta.ensure()
   await load()
+  const targetId = Number(route.query.payable_id || 0)
+  if (targetId && canPay.value) {
+    await openCreate()
+    form.value.payable_id = targetId
+    applyPayable(targetId)
+  }
 })
 </script>

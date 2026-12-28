@@ -12,10 +12,11 @@ from starlette.background import BackgroundTask
 from app.api.response import ok
 from app.api.serializers import file_brief
 from app.core.deps import CurrentUser, DbSession, Scope, require_permission
-from app.core.errors import ForbiddenError, NotFoundError
+from app.core.errors import BusinessRuleError, ForbiddenError, NotFoundError
 from app.core.pagination import PageParams
 from app.models.iam import SysFile
 from app.services import storage
+from app.services.iam.audit import snapshot, write_audit
 
 router = APIRouter(prefix="/files", tags=["文件中心"])
 
@@ -44,37 +45,55 @@ def _row(item: SysFile) -> dict:
     return data
 
 
-@router.post("/upload", summary="上传文件（流式，单文件）", dependencies=[UPLOAD])
+@router.post("/upload", summary="上传文件（流式，单文件/多文件，任意类型）", dependencies=[UPLOAD])
 async def upload(
     db: DbSession,
     user: CurrentUser,
     ctx: Scope,
-    file: UploadFile = File(..., description="待上传文件"),
+    file: UploadFile | None = File(default=None, description="待上传文件（单文件兼容）"),
+    files: list[UploadFile] | None = File(default=None, description="待上传文件列表（多文件）"),
     biz_type: str | None = Form(default=None),
     biz_id: int | None = Form(default=None),
 ) -> dict:
-    if not file.filename:
-        raise NotFoundError("请选择文件")
-    stored = storage.save_stream(
-        company_id=ctx.company_id,
-        filename=file.filename,
-        stream=file.file,
-        content_type=file.content_type,
-    )
-    item = SysFile(
-        company_id=ctx.company_id,
-        biz_type=(biz_type or "")[:64] or None,
-        biz_id=biz_id,
-        name=file.filename[:255],
-        path=stored.object_key,
-        size=stored.size,
-        hash=stored.sha256,
-        mime=(file.content_type or "application/octet-stream")[:128],
-        uploader_id=user.id,
-    )
-    db.add(item)
-    db.flush()
-    return ok(_row(item), "文件上传成功")
+    multi = bool(files)
+    uploads = ([file] if file is not None else []) + list(files or [])
+    uploads = [item for item in uploads if item is not None and item.filename]
+    if not uploads:
+        raise BusinessRuleError("请选择文件")
+    rows: list[SysFile] = []
+    for current in uploads:
+        filename = current.filename or "file"
+        stored = storage.save_stream(
+            company_id=ctx.company_id,
+            filename=filename,
+            stream=current.file,
+            content_type=current.content_type,
+        )
+        item = SysFile(
+            company_id=ctx.company_id,
+            biz_type=(biz_type or "")[:64] or None,
+            biz_id=biz_id,
+            name=filename[:255],
+            path=stored.object_key,
+            size=stored.size,
+            hash=stored.sha256,
+            mime=(current.content_type or "application/octet-stream")[:128],
+            uploader_id=user.id,
+        )
+        db.add(item)
+        db.flush()
+        write_audit(
+            db,
+            user=user,
+            action="UPLOAD_FILE",
+            target_type="FILE",
+            target_id=item.id,
+            after=snapshot(item),
+        )
+        rows.append(item)
+    if multi:
+        return ok([_row(item) for item in rows], "文件上传成功")
+    return ok(_row(rows[0]), "文件上传成功")
 
 
 @router.get("", summary="文件列表", dependencies=[VIEW])
@@ -119,6 +138,7 @@ def list_files(
 @router.get("/download", summary="按对象键下载（本地存储签名回退）", dependencies=[VIEW])
 def download_by_key(
     db: DbSession,
+    user: CurrentUser,
     ctx: Scope,
     key: str = Query(..., min_length=3, max_length=512),
 ) -> StreamingResponse:
@@ -132,6 +152,14 @@ def download_by_key(
     ).scalar_one_or_none()
     if item is None:
         raise NotFoundError("文件不存在")
+    write_audit(
+        db,
+        user=user,
+        action="DOWNLOAD_FILE",
+        target_type="FILE",
+        target_id=item.id,
+        after={"name": item.name, "size": item.size, "key": key},
+    )
     return _stream(item)
 
 
@@ -182,8 +210,16 @@ def _stream(item: SysFile) -> StreamingResponse:
 
 
 @router.get("/{file_id}/download", summary="下载文件", dependencies=[VIEW])
-def download(file_id: int, db: DbSession, ctx: Scope) -> StreamingResponse:
+def download(file_id: int, db: DbSession, user: CurrentUser, ctx: Scope) -> StreamingResponse:
     item = _get_file(db, ctx, file_id)
+    write_audit(
+        db,
+        user=user,
+        action="DOWNLOAD_FILE",
+        target_type="FILE",
+        target_id=item.id,
+        after={"name": item.name, "size": item.size},
+    )
     return _stream(item)
 
 
@@ -192,6 +228,7 @@ def delete_file(file_id: int, db: DbSession, user: CurrentUser, ctx: Scope) -> d
     item = _get_file(db, ctx, file_id)
     if item.uploader_id != user.id and not ctx.is_super:
         raise ForbiddenError("只能删除本人上传的文件")
+    before = snapshot(item)
     path = item.path
     db.delete(item)
     db.flush()
@@ -200,6 +237,15 @@ def delete_file(file_id: int, db: DbSession, user: CurrentUser, ctx: Scope) -> d
     ).first()
     if shared is None:
         storage.delete_object(path)
+    write_audit(
+        db,
+        user=user,
+        action="DELETE_FILE",
+        target_type="FILE",
+        target_id=file_id,
+        before=before,
+        after={"deleted": True, "path": path},
+    )
     return ok(None, "文件已删除")
 
 

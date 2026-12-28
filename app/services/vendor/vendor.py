@@ -341,22 +341,43 @@ def add_license(db: Session, user: User, vendor: Vendor, payload: dict[str, Any]
     valid_to = to_date(payload.get("valid_to"))
     if valid_from and valid_to and valid_to < valid_from:
         raise BusinessRuleError("资质有效期结束日期不能早于开始日期")
-    file_id = payload.get("file_id")
-    if file_id:
-        ensure_files(db, [int(file_id)], vendor.company_id)
+    raw_file_ids = payload.get("file_ids")
+    if raw_file_ids is None:
+        raw_file_ids = payload.get("file_ids_json")
+    if raw_file_ids is None:
+        raw_file_ids = []
+    if not isinstance(raw_file_ids, (list, tuple, set)):
+        raw_file_ids = [raw_file_ids]
+    ids: list[int] = []
+    for value in [payload.get("file_id"), *raw_file_ids]:
+        if value in (None, ""):
+            continue
+        try:
+            file_id = int(value)
+        except (TypeError, ValueError) as exc:
+            raise BusinessRuleError("附件编号格式不正确") from exc
+        if file_id and file_id not in ids:
+            ids.append(file_id)
+    ids = ensure_files(db, ids, vendor.company_id)
     item = VendorLicense(
         company_id=vendor.company_id,
         vendor_id=vendor.id,
         name=name[:128],
         no=(payload.get("no") or "")[:128] or None,
-        file_id=int(file_id) if file_id else None,
+        file_id=ids[0] if ids else None,
+        file_ids_json=ids,
         valid_from=valid_from,
         valid_to=valid_to,
     )
     db.add(item)
     db.flush()
     write_audit(
-        db, user=user, action="ADD_VENDOR_LICENSE", target_type="VENDOR", target_id=vendor.id, after={"name": name}
+        db,
+        user=user,
+        action="ADD_VENDOR_LICENSE",
+        target_type="VENDOR",
+        target_id=vendor.id,
+        after={"name": name, "license_id": item.id, "file_ids": ids},
     )
     return item
 

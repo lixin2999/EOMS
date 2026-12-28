@@ -97,6 +97,36 @@ export const routes = [
         meta: { title: '合同详情', perm: 'contract:view' }
       },
       {
+        path: 'customers',
+        name: 'customers',
+        component: () => import('@/views/customers/Index.vue'),
+        meta: { title: '客户管理', perm: 'customer:view' }
+      },
+      {
+        path: 'customers/:id',
+        name: 'customer-detail',
+        component: () => import('@/views/customers/Detail.vue'),
+        meta: { title: '客户详情', perm: 'customer:view' }
+      },
+      {
+        path: 'finance/receivables',
+        name: 'receivables',
+        component: () => import('@/views/finance/Receivables.vue'),
+        meta: { title: '应收账款', perm: 'finance:view' }
+      },
+      {
+        path: 'finance/payables',
+        name: 'payables',
+        component: () => import('@/views/finance/Payables.vue'),
+        meta: { title: '应付账款', perm: 'finance:view' }
+      },
+      {
+        path: 'finance/settlements',
+        name: 'settlements',
+        component: () => import('@/views/finance/Settlements.vue'),
+        meta: { title: '核销记录', perm: 'finance:view' }
+      },
+      {
         path: 'finance/costs',
         name: 'costs',
         component: () => import('@/views/finance/Costs.vue'),

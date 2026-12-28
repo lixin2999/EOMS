@@ -267,9 +267,9 @@
                   <el-date-picker v-model="row.valid_to" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
                 </template>
               </el-table-column>
-              <el-table-column label="扫描件" min-width="180">
+              <el-table-column label="扫描件（可多文件）" min-width="180">
                 <template #default="{ row }">
-                  <file-upload v-model="row.file_id" biz-type="VENDOR" label="上传" />
+                  <file-upload v-model="row.file_ids" multiple biz-type="VENDOR" label="上传" />
                 </template>
               </el-table-column>
               <el-table-column label="操作" width="70">
@@ -433,7 +433,7 @@ function addRow(kind) {
     form.value.banks.push(row)
     if (!defaultBank.value) setDefaultBank(row)
   } else {
-    form.value.licenses.push({ name: '', no: '', file_id: null, valid_from: '', valid_to: '' })
+    form.value.licenses.push({ name: '', no: '', file_ids: [], valid_from: '', valid_to: '' })
   }
 }
 
@@ -498,7 +498,8 @@ async function saveCreate() {
       licenses: form.value.licenses.map((item) => ({
         name: item.name,
         no: item.no || null,
-        file_id: item.file_id || null,
+        file_id: (item.file_ids || [])[0] || null,
+        file_ids: Array.isArray(item.file_ids) ? item.file_ids : [],
         valid_from: item.valid_from || null,
         valid_to: item.valid_to || null
       }))

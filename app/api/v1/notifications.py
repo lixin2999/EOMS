@@ -58,19 +58,9 @@ def mark_read(payload: NotificationReadIn, db: DbSession, user: CurrentUser) -> 
         count = notification_service.mark_all_read(db, user)
         return ok({"count": count}, "全部通知已标记为已读")
     count = 0
-    if payload.ids:
-        rows = db.execute(
-            select(Notification).where(
-                Notification.user_id == user.id, Notification.id.in_(payload.ids)
-            )
-        ).scalars()
-        from app.utils.datetime import now
-
-        for item in rows:
-            if item.read_at is None:
-                item.read_at = now()
-                count += 1
-        db.flush()
+    for notification_id in payload.ids or []:
+        if notification_service.mark_read(db, user, int(notification_id)):
+            count += 1
     return ok({"count": count}, "通知已标记为已读")
 
 

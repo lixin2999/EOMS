@@ -39,6 +39,8 @@ def ensure_handlers() -> None:
         return
     # 延迟导入，避免 services <-> workflow 循环依赖
     import app.services.approval.callbacks  # noqa: F401
+    import app.services.contract.callbacks  # noqa: F401
+    import app.services.customer.callbacks  # noqa: F401
     import app.services.project.callbacks  # noqa: F401
     import app.services.vendor.callbacks  # noqa: F401
 
