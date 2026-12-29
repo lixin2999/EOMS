@@ -23,6 +23,8 @@ dependencies = [
     "cryptography>=42.0",
     "redis>=5.0",
     "celery>=5.3",
+    # kombu 的 redis 传输层在导入时依赖 packaging，显式声明避免精简运行镜像缺失
+    "packaging>=24.0",
     "minio>=7.2",
     "python-multipart>=0.0.9",
     "openpyxl>=3.1",

@@ -1217,6 +1217,7 @@
 - 修复旧浏览器缺少 `Promise` 新方法、`Object.fromEntries` 等能力导致的白屏或交互异常。
 - 修复图表容器尺寸变化在旧浏览器无 `ResizeObserver` 时无法自适应及组件卸载后监听残留问题。
 - 修复部分写操作（登录/登出、通知已读、报表快照、应收应付创建等）缺少审计记录的问题。
+- 修复后端运行镜像缺少 `packaging` 依赖导致 `worker`/`beat` 启动时报 `ModuleNotFoundError: No module named 'packaging'`、Celery 任务无法执行的问题。
 
 **数据库变更**
 
