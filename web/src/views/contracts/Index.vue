@@ -447,7 +447,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Plus, Refresh, Search } from '@element-plus/icons-vue'
@@ -502,6 +502,16 @@ const approvingCount = computed(() => rows.value.filter((row) => row.status === 
 const pageAmount = computed(() => rows.value.reduce((sum, row) => sum + Number(row.amount || 0), 0))
 const planTotal = computed(() =>
   (form.value.payment_plans || []).reduce((sum, row) => sum + Number(row.amount || 0), 0)
+)
+
+// 填写合同金额（含税）与税率后，自动计算不含税金额：不含税 = 含税 / (1 + 税率)
+watch(
+  [() => form.value.amount, () => form.value.tax_rate],
+  ([amount, taxRate]) => {
+    if (taxRate === null || taxRate === undefined || taxRate === '') return
+    const total = Number(amount || 0)
+    form.value.amount_excl_tax = Number((total / (1 + Number(taxRate))).toFixed(2))
+  }
 )
 
 const rules = {
@@ -637,6 +647,7 @@ function onCategoryChange() {
 
 function openCreate() {
   form.value = emptyForm()
+  meta.refreshOptions()
   if (availableVendors.value.length === 1) form.value.vendor_id = availableVendors.value[0].id
   createVisible.value = true
 }

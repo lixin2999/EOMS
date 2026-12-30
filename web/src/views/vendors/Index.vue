@@ -507,7 +507,7 @@ async function saveCreate() {
     const data = await vendorApi.create(payload)
     ElMessage.success(form.value.submit ? '供应商已创建并提交准入' : '供应商草稿已保存')
     createVisible.value = false
-    await load()
+    await Promise.all([load(), meta.refreshOptions()])
     if (data?.id) router.push(`/vendors/${data.id}`)
   } finally {
     saving.value = false

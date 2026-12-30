@@ -197,7 +197,7 @@ def options(
     vendors = list(
         db.execute(
             select(Vendor)
-            .where(Vendor.company_id == ctx.company_id, Vendor.status.in_(["ACTIVE", "SUSPENDED"]))
+            .where(Vendor.company_id == ctx.company_id, Vendor.status.in_(["PENDING", "ACTIVE", "SUSPENDED"]))
             .order_by(Vendor.id.desc())
             .limit(1000)
         )

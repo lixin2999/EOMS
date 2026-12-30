@@ -2675,7 +2675,7 @@ def test_finance_receivable_receipt_fifo_partial_advance_cancel(client, auth, de
     r2 = _ok(
         client.post(
             "/api/v1/finance/receivables",
-            json={"customer_id": fc, "amount": "200", "due_date": "2026-12-28"},
+            json={"customer_id": fc, "amount": "200", "due_date": "2099-12-28"},
             headers=ar,
         )
     )
@@ -3148,3 +3148,54 @@ def test_v11_reports_catalog_data_and_export(client, auth):
         "无权",
         1003,
     )
+
+
+# ================================================================== V1.6.1 回归：下拉选项与不含税金额
+def test_meta_options_include_pending_vendor_and_contract_excl_tax(client, auth):
+    purchase_h = auth("purchase")
+    contract_h = auth("contract")
+
+    # 新建未提交准入的供应商（默认 PENDING）应出现在下拉选项，且黑名单不出现在选项中
+    suffix = _uid()
+    pending = _ok(
+        client.post(
+            "/api/v1/vendors",
+            json={
+                "name": f"待准入供应商-{suffix}",
+                "type": "SERVICE",
+                "tax_no": f"91310000{suffix.upper()}",
+                "submit": False,
+            },
+            headers=purchase_h,
+        )
+    )
+    assert pending["status"] == "PENDING"
+
+    options = _ok(client.get("/api/v1/meta/options", headers=contract_h))
+    vendors = {item["id"]: item for item in options["vendors"]}
+    assert pending["id"] in vendors
+    assert vendors[pending["id"]]["status"] == "PENDING"
+    assert all(item["status"] != "BLACKLIST" for item in options["vendors"])
+
+    # 待准入供应商可作为采购合同相对方，不含税金额与税率随合同落库
+    created = _ok(
+        client.post(
+            "/api/v1/contracts",
+            json={
+                "name": f"待准入供应商采购合同-{suffix}",
+                "category": "PURCHASE",
+                "vendor_id": pending["id"],
+                "amount": "11300",
+                "tax_rate": "0.13",
+                "amount_excl_tax": "10000",
+                "start_date": "2026-12-01",
+                "end_date": "2027-12-01",
+            },
+            headers=contract_h,
+        )
+    )
+    detail = _ok(client.get(f"/api/v1/contracts/{created['id']}", headers=contract_h))
+    assert detail["vendor_id"] == pending["id"]
+    assert float(detail["amount"]) == 11300.0
+    assert float(detail["amount_excl_tax"]) == 10000.0
+    assert float(detail["tax_rate"]) == 0.13
