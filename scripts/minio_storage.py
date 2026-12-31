@@ -69,21 +69,19 @@ def ensure_bucket(client: Minio, bucket: str) -> None:
 
 
 def backup_objects(client: Minio, bucket: str, root: Path) -> int:
+    """从 MinIO bucket 下载全部对象到本地备份目录。"""
     root.mkdir(parents=True, exist_ok=True)
     if not client.bucket_exists(bucket):
         print(f"MinIO bucket {bucket} 不存在，生成空备份目录", flush=True)
         return 0
 
     count = 0
-    for path in root.rglob("*"):
-        if path.is_symlink():
-            print(f"跳过符号链接：{path}", flush=True)
+    for obj in client.list_objects(bucket, recursive=True):
+        if obj.is_dir:
             continue
-        if not path.is_file():
-            continue
-        object_name = path.relative_to(root).as_posix()
-        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        client.fput_object(bucket, object_name, str(path), content_type=content_type)
+        target = safe_object_path(root, obj.object_name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        client.fget_object(bucket, obj.object_name, str(target))
         count += 1
     print(f"MinIO 备份完成：{count} 个对象", flush=True)
     return count
@@ -105,15 +103,20 @@ def safe_object_path(root: Path, object_name: str) -> Path:
 
 
 def restore_objects(client: Minio, bucket: str, root: Path) -> int:
-    root.mkdir(parents=True, exist_ok=True)
+    """把本地备份目录中的全部文件上传到 MinIO bucket。"""
+    if not root.is_dir():
+        raise ValueError(f"备份目录不存在：{root}")
     ensure_bucket(client, bucket)
     count = 0
-    for obj in client.list_objects(bucket, recursive=True):
-        if obj.is_dir:
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            print(f"跳过符号链接：{path}", flush=True)
             continue
-        target = safe_object_path(root, obj.object_name)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        client.fget_object(bucket, obj.object_name, str(target))
+        if not path.is_file():
+            continue
+        object_name = path.relative_to(root).as_posix()
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        client.fput_object(bucket, object_name, str(path), content_type=content_type)
         count += 1
     print(f"MinIO 恢复完成：{count} 个对象", flush=True)
     return count

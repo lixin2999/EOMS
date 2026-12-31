@@ -29,6 +29,7 @@
 
 | 版本号 | 发布日期 | 类型 | 摘要 |
 | --- | --- | --- | --- |
+| V1.7.1 | 2026-12-31 | 问题修复 | 修复 MinIO 备份与恢复方向颠倒，备份现在从 MinIO 下载对象到本地归档目录，恢复从备份目录上传对象到 MinIO |
 | V1.7.0 | 2026-12-31 | 功能新增 | 新增合同“已作废”（CANCELED）状态与作废操作，作废合同按终态管控并排除付款、风险、客户活跃判断与报表统计；更新作废脚本并新增合同删除影响只读评估脚本 |
 | V1.6.1 | 2026-12-30 | 问题修复 | 新建合同自动计算不含税金额（金额 ÷ (1 + 税率)）；供应商下拉包含待准入供应商，打开新建合同弹窗与新建供应商后即时刷新下拉选项 |
 | V1.6.0 | 2026-12-25 | 功能新增 | CRM 客户管理、统一合同中心、应收/应付与核销、5 个扩展报表、权限/流程扩展；合同/项目原编号、供应商资质多文件上传、全操作审计、浏览器兼容与稳定性增强，移除全部演示数据与演示脚本 |
@@ -1746,3 +1747,56 @@
 - `scripts/void_contract.py`：合同及其关联付款/待办作废脚本。
 - `scripts/assess_contract_delete.py`：合同删除影响只读评估脚本。
 - `scripts/cleanup_contract.py`：已作废合同受控物理清理脚本。
+
+---
+
+### V1.7.1（2026-12-31）
+
+**版本类型**：问题修复（Patch）
+
+**变更概述**
+
+修复 `scripts/minio_storage.py` 中 MinIO 备份与恢复方向颠倒的问题：原 `backup` 实际把本地目录文件上传到 MinIO，导致 `scripts/backup.sh` 生成的归档不包含对象存储文件；原 `restore` 实际从 MinIO 下载对象到本地，无法用于从备份归档恢复。现恢复为正确方向并补充边界校验与单元测试。
+
+**新增功能**
+
+- 无。
+
+**变更/优化**
+
+- `backup_objects` 改为从 MinIO bucket 递归列举对象并下载到本地备份目录，保持对象相对路径。
+- `restore_objects` 改为从本地备份目录递归上传文件到 MinIO bucket，恢复前自动确保 bucket 存在。
+- 恢复目录不存在时抛出明确错误，避免空目录恢复被误判为成功；恢复上传跳过符号链接。
+
+**问题修复**
+
+- 修复 `scripts/backup.sh` 执行后输出“MinIO 备份完成：0 个对象”、归档中缺少 MinIO 对象的问题。
+- 修复 `eoms restore` / `deploy/eoms.sh` 调用 `restore` 时无法将备份目录中的对象上传回 MinIO 的问题。
+- 更新 `tests/test_15_minio_storage.py`，覆盖 MinIO 备份下载、缺失 bucket 空目录、MinIO 恢复上传相对路径及恢复目录不存在报错。
+
+**数据库变更**
+
+- 无。
+
+**升级说明**
+
+1. 拉取最新代码后重建后端镜像并重启后端容器：`docker compose build api && docker compose up -d --force-recreate api worker beat`。
+2. `backup.sh` 与 `deploy/eoms.sh` 通过 `minio-init` 复用 `eoms-api:1.0.0` 镜像，重建后端镜像后即可生效，无需重建 `nginx`。
+3. 执行一次 `bash scripts/backup.sh`，确认输出中“MinIO 备份完成”的对象数量与实际对象存储一致，并检查归档内 `minio/` 目录包含文件。
+4. 恢复演练建议在测试环境按部署文档 9.4 节先验证 `restore` 可正确上传对象。
+
+**验证情况**
+
+- `pytest tests/test_15_minio_storage.py` 通过，覆盖备份下载、恢复上传、缺失 bucket、非法对象路径与恢复源目录不存在等场景。
+- `ruff check scripts/minio_storage.py tests/test_15_minio_storage.py` 通过。
+
+**已知限制**
+
+- 本次修复通过单元测试与本地模拟验证；真实 MinIO 环境的备份与恢复需在重新构建镜像后执行 `bash scripts/backup.sh` 复验。
+
+**关联文档**
+
+- `release.md`：本版本记录。
+- `scripts/minio_storage.py`：MinIO 初始化、对象备份与恢复脚本。
+- `scripts/backup.sh`：数据库与对象存储备份脚本。
+- `deploy/eoms.sh`：`eoms restore` 恢复流程。
