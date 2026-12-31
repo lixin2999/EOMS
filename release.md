@@ -1494,6 +1494,184 @@
 2. 浏览器强制刷新以加载新前端资源。
 3. 新建供应商后在“合同管理 → 新建合同”中确认供应商下拉可选择该供应商；采购合同/框架协议下合同金额 11300、税率 0.13 时不含税金额自动为 10000.00。
 
+**实机部署详细步骤**
+
+适用环境：Ubuntu 22.04 x86_64/arm64，建议 4 核 8 GB 内存、40 GB 以上磁盘；以 root 或 sudo 账号执行，默认 `/opt/eoms` 为部署目录、`8080` 为对外端口、`--cn-mirror` 为国内源示例。V1.6.1 仅为应用层修复（后端 `meta.py` + 前端合同/供应商页面），无数据库迁移，迁移 head 仍为 `e1f2a3b4c5d6`；生产环境必须配置 HTTPS，保持 `EOMS_ENV=prod`、`EOMS_DEBUG=false`。
+
+#### 一、全新实机部署（推荐一键脚本）
+
+1. 检查基础环境与端口：
+
+   ```bash
+   sudo apt-get update
+   sudo apt-get install -y git curl
+   sudo ss -lntp | grep -E ':(80|443|8080|9090|3000)\b' || true
+   ```
+
+   若 80/8080、Prometheus `9090` 或 Grafana `3000` 已被占用，先释放端口或调整安装参数/`.env` 端口配置。
+
+2. 拉取代码到部署目录：
+
+   ```bash
+   sudo mkdir -p /opt/eoms
+   sudo chown -R "$USER:$USER" /opt/eoms
+   git clone <仓库地址> /opt/eoms
+   cd /opt/eoms
+   ```
+
+3. 执行一键部署脚本：
+
+   ```bash
+   # 内网/直接 HTTP 访问（默认 80 端口可省略 --port）
+   sudo bash deploy/install.sh --port 8080 --cn-mirror
+
+   # 外部网关终止 TLS 时指定 HTTPS 访问地址
+   sudo bash deploy/install.sh --port 8080 --origin https://eoms.example.com --cn-mirror
+
+   # 不需要 Prometheus/Grafana/Loki/Promtail 时追加 --minimal
+   ```
+
+   脚本会依次安装 Docker/Compose、生成 `.env` 随机密钥（权限 600）、构建后端（`eoms-api`）与前端（`nginx`）镜像、启动 `db/redis/minio/api/worker/beat/nginx`，轮询 `/healthz` 并安装 `/usr/local/bin/eoms` 运维命令。脚本不会写入任何演示数据或默认账号。
+
+4. 检查容器与健康状态：
+
+   ```bash
+   cd /opt/eoms
+   eoms status
+   docker compose ps
+   curl -fsS http://127.0.0.1:8080/healthz
+   curl -fsS http://127.0.0.1:8080/readyz
+   ```
+
+   期望：业务容器为 `running/healthy`，`minio-init` 显示 `exited (0)` 属正常；`/healthz` 返回 `{"status":"ok"}`；`/readyz` 中 `database`、`cache` 均为 `ok`。
+
+5. 确认数据库迁移到 head：
+
+   ```bash
+   docker compose exec api alembic current
+   ```
+
+   期望当前版本为 `e1f2a3b4c5d6`（head）。若未自动迁移，执行 `docker compose exec api alembic upgrade head` 并查看 `docker compose logs --tail=200 api`。
+
+6. 初始化首个超级管理员（幂等，无演示账号）：
+
+   ```bash
+   # 不要添加 -T，需交互输入强密码
+   docker compose exec api python scripts/create_super_admin.py \
+     --company-code EOMS --company-name "公司名称" --username admin
+   ```
+
+   脚本会补齐权限点、14 个内置角色、客户/合同菜单、流程定义种子及公司/根部门；后续可重复执行补齐授权。已有账号默认不修改原密码。
+
+7. 登录与 V1.6.1 专项验收：
+
+   - 浏览器访问 `http://服务器地址:8080`（HTTPS 使用配置的域名），使用 `admin` 和刚设置的密码登录，首次登录按提示修改密码。
+   - 在「供应商管理」新建一家供应商（可不提交准入，状态为“待准入”）；再进入「合同管理 → 新建合同」，合同类别选“采购合同”或“框架协议”，展开“供应商”下拉，确认刚才新建的供应商可见并可选中。
+   - 在新建合同弹窗中填写合同金额 `11300`、税率 `0.13`，确认“不含税金额”自动变为 `10000.00`；删除税率后不再自动计算，可手工输入。
+   - 在供应商管理页新建供应商后不刷新整页，直接打开合同管理新建合同弹窗，确认新供应商已出现在下拉中。
+   - 检查浏览器开发者工具 `GET /api/v1/meta/options` 返回 200 且 `vendors` 包含 `status` 为 `PENDING`/`ACTIVE`/`SUSPENDED` 的供应商，不含 `BLACKLIST`。
+   - 完成验收后立即执行一次备份：`eoms backup`。
+
+#### 二、手动部署（不使用一键脚本）
+
+1. 准备代码与配置：
+
+   ```bash
+   cd /opt/eoms
+   cp .env.docker.example .env
+   chmod 600 .env
+   # 生成密钥材料
+   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+   python3 -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
+   ```
+
+   编辑 `.env`，至少替换 `POSTGRES_PASSWORD`、`MINIO_ROOT_PASSWORD`、`GRAFANA_ADMIN_PASSWORD`、`EOMS_SECRET_KEY`、`EOMS_AES_KEY`；设置 `EOMS_PUBLIC_ORIGIN` 与 `EOMS_TRUSTED_HOSTS`。HTTPS 环境保持 `EOMS_COOKIE_SECURE=true`；仅临时内网 HTTP 验证可设 `EOMS_COOKIE_SECURE=false`，正式环境必须启用 HTTPS。
+
+2. 构建并启动：
+
+   ```bash
+   docker compose build
+   docker compose up -d
+   docker compose ps
+   ```
+
+   容器启动时由 `docker/entrypoint.sh` 使用 PostgreSQL 咨询锁串行执行 `alembic upgrade head`；确认迁移版本：
+
+   ```bash
+   docker compose exec api alembic current
+   ```
+
+3. 初始化超级管理员并按上一节第 4～7 步完成健康检查、账号初始化、V1.6.1 专项验收与备份。
+
+#### 三、已有实机从 V1.6.0 升级到 V1.6.1
+
+本版本无数据库迁移，升级只涉及重新构建 `api` 与 `nginx`（前端）镜像并重启，风险低；仍建议先做备份。
+
+1. 执行升级前备份并确认当前状态：
+
+   ```bash
+   cd /opt/eoms
+   ./scripts/backup.sh
+   ls -lh backups/eoms-*.tar.gz
+   docker compose exec api alembic current
+   curl -fsS http://127.0.0.1:8080/healthz
+   ```
+
+   记录当前 revision（应为 `e1f2a3b4c5d6`）与健康状态，备份文件保留到升级验收通过。
+
+2. 更新代码并检查配置差异：
+
+   ```bash
+   git pull --ff-only
+   diff -u .env.docker.example .env
+   ```
+
+   V1.6.1 未新增配置项，`.env` 一般无需修改；不要覆盖已有随机密钥。
+
+3. 重建并重启服务（二选一）：
+
+   ```bash
+   # 方式 A：只重建受影响的后端与前端镜像，最快
+   docker compose build api nginx
+   docker compose up -d api worker beat nginx
+
+   # 方式 B：使用运维命令（自动备份→拉取→全量重建→滚动启动）
+   eoms update
+   ```
+
+   等待容器就绪后观察日志：
+
+   ```bash
+   docker compose logs --tail=100 api nginx
+   curl -fsS http://127.0.0.1:8080/healthz
+   curl -fsS http://127.0.0.1:8080/readyz
+   docker compose exec api alembic current   # 仍应为 e1f2a3b4c5d6，无需 upgrade
+   ```
+
+4. 升级后验收：
+
+   - 浏览器**强制刷新**（Ctrl+F5 / 清缓存）以加载新前端资源。
+   - 登录后在「合同管理 → 新建合同」确认采购合同/框架协议下供应商下拉包含已建档供应商（含“待准入”状态），并确认销售合同仍按设计不显示供应商列、采购合同不显示客户列。
+   - 填写合同金额 `11300`、税率 `0.13`，确认不含税金额自动变为 `10000.00`。
+   - 在「供应商管理」新建一家供应商后直接打开新建合同弹窗，确认新供应商已可选中，无需整页刷新。
+   - 验收通过后再次执行 `eoms backup` 留存升级后基线备份。
+
+5. 失败回滚：
+
+   - 应用回滚：`git checkout <升级前提交>` 后执行 `docker compose build api nginx && docker compose up -d api worker beat nginx`；或切回升级前保留的镜像标签重启。
+   - 数据库回滚：本版本无数据变更，一般无需回滚数据库；若误操作，使用步骤 1 的备份按部署文档恢复。
+
+#### 四、实机常见问题速查
+
+| 现象 | 处理 |
+| --- | --- |
+| 新建合同供应商下拉看不到已添加的供应商 | 确认已执行步骤 3 同时重建 `api` 与 `nginx` 镜像并强制刷新浏览器；在开发者工具确认 `GET /api/v1/meta/options` 返回 200 且 `vendors` 非空，且供应商归属公司与当前登录账号一致（下拉按 `company_id` 过滤）；黑名单供应商按设计不出现 |
+| 销售合同里找不到供应商选择框 | 按设计销售合同（`SALE`）不显示供应商列、采购合同（`PURCHASE`）不显示客户列，请切换为采购合同或框架协议 |
+| 填写金额和税率后不含税金额未自动计算 | 确认已重建前端镜像并强制刷新；税率以小数录入（13% 输 `0.13`），清除税率后不自动计算 |
+| 登录提示用户名或密码错误 / 次数过多已临时锁定 | 确认输入正确密码；连续失败 5 次锁定 15 分钟，等待后重试；账密丢失可由管理员重置 |
+| `alembic current` 未到 `e1f2a3b4c5d6` | 查看 `docker compose logs api` 迁移报错并处理历史数据冲突；确认后执行 `docker compose exec api alembic upgrade head`，不要跳过版本 |
+| 升级后页面样式/功能仍为旧版 | 浏览器强刷或清缓存；确认 `nginx` 镜像已重建（`docker compose ps` 显示新容器） |
+
 **验证情况**
 
 - 本地 5180 前端 + 8011 后端浏览器实测：采购合同与框架协议下供应商下拉均可选 5 家供应商（含待准入 1 家、合作中 4 家）；合同金额 11300、税率 0.13 自动得出不含税金额 10000.00。
