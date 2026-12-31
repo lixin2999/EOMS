@@ -178,6 +178,7 @@ export const CONTRACT_STATUS = {
   EXPIRED: '已到期',
   COMPLETED: '已完成',
   TERMINATED: '已终止',
+  CANCELED: '已作废',
   ARCHIVED: '已归档'
 }
 

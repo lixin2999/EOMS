@@ -34,6 +34,7 @@
           <el-button v-if="canChange && ['SIGNED', 'EXECUTING'].includes(contract.status)" type="warning" @click="openChange">发起变更</el-button>
           <el-button v-if="canManage && ['ACTIVE', 'EXECUTING'].includes(contract.status)" type="warning" plain @click="changeStatus('EXPIRED')">标记到期</el-button>
           <el-button v-if="canManage && !terminal" type="danger" plain @click="terminate">终止合同</el-button>
+          <el-button v-if="canManage && !terminal" type="danger" @click="voidContract">作废合同</el-button>
           <el-button v-if="canManage && !terminal" :icon="Edit" @click="openEdit">编辑</el-button>
           <el-button v-if="auth.can('finance:payment') && contract.vendor_id && !terminal" type="primary" :icon="Wallet" @click="openPayment">发起付款</el-button>
         </div>
@@ -720,7 +721,7 @@ const canCreate = computed(() => auth.can(['contract:create', 'contract:manage']
 const canManage = computed(() => auth.can(['contract:manage', 'contract:create']))
 const canSeal = computed(() => auth.can(['contract:seal', 'contract:manage']))
 const canChange = computed(() => auth.can(['contract:change', 'contract:manage']))
-const terminal = computed(() => ['TERMINATED', 'ARCHIVED'].includes(contract.value.status))
+const terminal = computed(() => ['TERMINATED', 'CANCELED', 'ARCHIVED'].includes(contract.value.status))
 const activeStatus = computed(() => ['SIGNED', 'ACTIVE', 'EXECUTING'].includes(contract.value.status))
 
 const counterpartyLabel = computed(() => {
@@ -857,6 +858,23 @@ async function terminate() {
   }
   await contractApi.status(contractId.value, { status: 'TERMINATED', reason: reason.trim() })
   ElMessage.success('合同已终止')
+  await refreshAll()
+}
+
+async function voidContract() {
+  let reason = ''
+  try {
+    const result = await ElMessageBox.prompt('请输入作废原因（不少于 3 个字）', '作废合同', {
+      type: 'warning',
+      inputType: 'textarea',
+      inputValidator: (value) => (value && value.trim().length >= 3 ? true : '请填写不少于 3 个字的原因')
+    })
+    reason = result.value
+  } catch {
+    return
+  }
+  await contractApi.status(contractId.value, { status: 'CANCELED', reason: reason.trim() })
+  ElMessage.success('合同已作废')
   await refreshAll()
 }
 

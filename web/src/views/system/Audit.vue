@@ -218,6 +218,8 @@ const ACTION_LABELS = {
   CREATE_PAYMENT: '新建付款',
   PAY_PAYMENT: '执行付款',
   CANCEL_PAYMENT: '取消付款',
+  CONTRACT_TERMINATED: '终止合同',
+  CONTRACT_CANCELED: '作废合同',
   CREATE_RECEIPT: '登记收款',
   CANCEL_RECEIPT: '作废收款',
   CREATE_REVENUE: '新增计收',

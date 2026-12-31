@@ -674,7 +674,7 @@ def customer_revenue_report(
         select(Contract.customer_id, func.coalesce(func.sum(Contract.amount), 0))
         .where(
             Contract.customer_id.is_not(None),
-            Contract.status.notin_(["DRAFT", "TERMINATED"]),
+            Contract.status.notin_(["DRAFT", "TERMINATED", "CANCELED"]),
             or_(
                 Contract.sign_date.is_(None),
                 and_(Contract.sign_date >= start_date, Contract.sign_date < end_exclusive),
@@ -741,7 +741,7 @@ def customer_revenue_report(
             select(Contract.sign_date, Contract.amount)
             .where(
                 Contract.customer_id.is_not(None),
-                Contract.status.notin_(["DRAFT", "TERMINATED"]),
+                Contract.status.notin_(["DRAFT", "TERMINATED", "CANCELED"]),
                 Contract.sign_date >= start_date,
                 Contract.sign_date < end_exclusive,
             )
@@ -974,7 +974,7 @@ def contract_exec_report(
 ) -> dict:
     """合同执行与履约：合同额、已执行额、执行率、逾期付款计划数与到期合同数。"""
     start, end = _month_range(start, end)
-    stmt = select(Contract).where(Contract.status.notin_(["DRAFT", "TERMINATED"]))
+    stmt = select(Contract).where(Contract.status.notin_(["DRAFT", "TERMINATED", "CANCELED"]))
     contracts = list(db.execute(_scope(stmt, ctx, Contract).order_by(Contract.id)).scalars().all())
     contract_ids = [item.id for item in contracts]
     receipts: dict[int, Decimal] = {}

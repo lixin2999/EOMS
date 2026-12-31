@@ -1200,7 +1200,7 @@ def _assert_no_active_contract_or_project(db: Session, customer: Customer) -> No
         db.execute(
             select(func.count(Contract.id)).where(
                 Contract.customer_id == customer.id,
-                Contract.status.notin_(["TERMINATED", "ARCHIVED"]),
+                Contract.status.notin_(["TERMINATED", "CANCELED", "ARCHIVED"]),
             )
         ).scalar_one()
     )

@@ -128,8 +128,8 @@ def create_payment(db: Session, user: User, ctx: ScopeContext, payload: dict[str
             raise BusinessRuleError("合同与供应商不匹配")
         if contract.project_id and contract.project_id != project.id:
             raise BusinessRuleError("合同不属于该项目")
-        if contract.status == "TERMINATED":
-            raise BusinessRuleError("合同已终止，不能付款")
+        if contract.status in {"TERMINATED", "CANCELED"}:
+            raise BusinessRuleError("合同已终止或作废，不能付款")
         if not vendor:
             vendor = db.get(Vendor, contract.vendor_id)
     payable_id = payload.get("payable_id")

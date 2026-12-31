@@ -83,7 +83,7 @@ KEY_FIELDS = {
 DATE_FIELDS = {"sign_date", "start_date", "end_date", "effective_date", "expiry_date"}
 # 有效/执行中状态（参与风险扫描与应付生成）
 ACTIVE_STATUSES = {"SIGNED", "ACTIVE", "EXECUTING"}
-TERMINAL_STATUSES = {"TERMINATED", "ARCHIVED"}
+TERMINAL_STATUSES = {"TERMINATED", "CANCELED", "ARCHIVED"}
 AMOUNT_TOLERANCE = Decimal("0.01")
 
 
@@ -705,6 +705,8 @@ def update_contract(
     contract = get_contract(db, ctx, contract_id)
     if contract.status == ContractStatus.TERMINATED.value:
         raise BusinessRuleError("已终止合同不能修改")
+    if contract.status == ContractStatus.CANCELED.value:
+        raise BusinessRuleError("已作废合同不能修改")
     if contract.status == ContractStatus.ARCHIVED.value:
         raise BusinessRuleError("已归档合同不能修改")
     expected = payload.get("version")
@@ -999,6 +1001,8 @@ def seal_contract(
 ) -> Contract:
     """用印登记：审批通过（SIGNED）后办理用印，状态推进为执行中并生成应付。"""
     contract = get_contract(db, ctx, contract_id)
+    if contract.status == ContractStatus.CANCELED.value:
+        raise BusinessRuleError("已作废合同不能办理用印")
     if contract.status in TERMINAL_STATUSES:
         raise BusinessRuleError("已终止或归档的合同不能办理用印")
     _ensure_counterparties(db, contract)
@@ -1031,6 +1035,8 @@ def seal_contract(
 
 def activate_contract(db: Session, user: User, ctx: ScopeContext, contract_id: int) -> Contract:
     contract = get_contract(db, ctx, contract_id)
+    if contract.status == ContractStatus.CANCELED.value:
+        raise BusinessRuleError("已作废合同不能激活")
     if contract.status in TERMINAL_STATUSES:
         raise BusinessRuleError("已终止或归档的合同不能激活")
     if contract.status in {"ACTIVE", "EXECUTING"}:
@@ -1063,8 +1069,12 @@ def change_status(
         return contract
     if contract.status == ContractStatus.TERMINATED.value:
         raise BusinessRuleError("已终止合同不能变更状态")
+    if contract.status == ContractStatus.CANCELED.value:
+        raise BusinessRuleError("已作废合同不能变更状态")
     if status == ContractStatus.TERMINATED.value and not (reason and len(reason.strip()) >= 3):
         raise BusinessRuleError("终止合同必须填写原因")
+    if status == ContractStatus.CANCELED.value and not (reason and len(reason.strip()) >= 3):
+        raise BusinessRuleError("作废合同必须填写原因")
     if status in ACTIVE_STATUSES:
         _ensure_counterparties(db, contract)
     before = {"status": contract.status}
@@ -1161,8 +1171,8 @@ def create_change(
     after = {} if change_type == "TERMINATE" else _normalize_change_after(
         change_type, payload.get("after") or {}
     )
-    if change_type == "TERMINATE" and contract.status == "TERMINATED":
-        raise BusinessRuleError("合同已终止")
+    if change_type == "TERMINATE" and contract.status in {"TERMINATED", "CANCELED"}:
+        raise BusinessRuleError("合同已终止或作废")
     before = _change_before(contract, after)
     latest = db.execute(
         select(func.coalesce(func.max(ContractChange.version_no), 0)).where(
@@ -1345,6 +1355,8 @@ def add_attachment(
     contract = get_contract(db, ctx, contract_id)
     if contract.status == ContractStatus.ARCHIVED.value:
         raise BusinessRuleError("已归档合同不能新增附件")
+    if contract.status == ContractStatus.CANCELED.value:
+        raise BusinessRuleError("已作废合同不能新增附件")
     file_id = payload.get("file_id")
     if not file_id:
         raise BusinessRuleError("请上传附件文件")
@@ -1405,6 +1417,8 @@ def add_contract_project(
     db: Session, user: User, ctx: ScopeContext, contract_id: int, payload: dict[str, Any]
 ) -> ContractProject:
     contract = get_contract(db, ctx, contract_id)
+    if contract.status == ContractStatus.CANCELED.value:
+        raise BusinessRuleError("已作废合同不能新增项目分摊")
     if contract.status in TERMINAL_STATUSES:
         raise BusinessRuleError("已终止或归档的合同不能新增项目分摊")
     project = _validate_project(db, ctx, int(payload.get("project_id") or 0))

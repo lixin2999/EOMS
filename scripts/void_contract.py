@@ -101,9 +101,9 @@ def main() -> int:
             return 0
 
         stamp = now()
-        if contract.status != ContractStatus.TERMINATED.value:
+        if contract.status != ContractStatus.CANCELED.value:
             before_status = contract.status
-            contract.status = ContractStatus.TERMINATED.value
+            contract.status = ContractStatus.CANCELED.value
             contract.version = int(contract.version or 1) + 1
             contract.remark = (
                 (contract.remark or "")[:800] + f"｜作废：{reason[:180]}"
@@ -113,7 +113,7 @@ def main() -> int:
                 user=None,
                 username=args.operator,
                 company_id=contract.company_id,
-                action="CONTRACT_TERMINATED",
+                action="CONTRACT_CANCELED",
                 target_type="CONTRACT",
                 target_id=contract.id,
                 before={"status": before_status},

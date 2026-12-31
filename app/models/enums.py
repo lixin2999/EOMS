@@ -212,6 +212,7 @@ class ContractStatus(StrEnum):
     EXPIRED = "EXPIRED"
     COMPLETED = "COMPLETED"
     TERMINATED = "TERMINATED"
+    CANCELED = "CANCELED"
     ARCHIVED = "ARCHIVED"
 
 
@@ -404,6 +405,7 @@ CONTRACT_STATUS_LABELS: dict[str, str] = {
     "EXPIRED": "已到期",
     "COMPLETED": "已完成",
     "TERMINATED": "已终止",
+    "CANCELED": "已作废",
     "ARCHIVED": "已归档",
 }
 

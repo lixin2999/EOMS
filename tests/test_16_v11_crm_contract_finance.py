@@ -2668,7 +2668,7 @@ def test_finance_receivable_receipt_fifo_partial_advance_cancel(client, auth, de
     r1 = _ok(
         client.post(
             "/api/v1/finance/receivables",
-            json={"customer_id": fc, "amount": "300", "due_date": "2026-12-20"},
+            json={"customer_id": fc, "amount": "300", "due_date": "2099-12-27"},
             headers=ar,
         )
     )
@@ -2797,14 +2797,14 @@ def test_finance_receivable_receipt_fifo_partial_advance_cancel(client, auth, de
     r3 = _ok(
         client.post(
             "/api/v1/finance/receivables",
-            json={"customer_id": sc, "amount": "100", "due_date": "2026-12-30"},
+            json={"customer_id": sc, "amount": "100", "due_date": "2099-12-29"},
             headers=ar,
         )
     )
     r4 = _ok(
         client.post(
             "/api/v1/finance/receivables",
-            json={"customer_id": sc, "amount": "50", "due_date": "2027-01-10"},
+            json={"customer_id": sc, "amount": "50", "due_date": "2099-12-30"},
             headers=ar,
         )
     )
@@ -3199,3 +3199,108 @@ def test_meta_options_include_pending_vendor_and_contract_excl_tax(client, auth)
     assert float(detail["amount"]) == 11300.0
     assert float(detail["amount_excl_tax"]) == 10000.0
     assert float(detail["tax_rate"]) == 0.13
+
+
+# ================================================================== V1.7.0 合同已作废状态
+def test_contract_canceled_status_is_terminal(client, auth, demo):
+    contract_h = auth("contract")
+    start_date = (date.today() - timedelta(days=10)).isoformat()
+    end_date = (date.today() + timedelta(days=20)).isoformat()
+    created = _ok(
+        client.post(
+            "/api/v1/contracts",
+            json={
+                "name": f"作废合同-{_uid()}",
+                "category": "OTHER",
+                "project_id": demo["project_ids"][0],
+                "amount": "1000",
+                "start_date": start_date,
+                "end_date": end_date,
+            },
+            headers=contract_h,
+        )
+    )
+    assert created["status"] == "DRAFT"
+
+    _err(
+        client.post(
+            f"/api/v1/contracts/{created['id']}/status",
+            json={"status": "CANCELED"},
+            headers=contract_h,
+        ),
+        422,
+        "作废合同必须填写原因",
+        3000,
+    )
+    canceled = _ok(
+        client.post(
+            f"/api/v1/contracts/{created['id']}/status",
+            json={"status": "CANCELED", "reason": "项目取消，合同作废"},
+            headers=contract_h,
+        )
+    )
+    assert canceled["status"] == "CANCELED"
+
+    meta = _ok(client.get("/api/v1/meta/enums", headers=contract_h))
+    statuses = {item["value"] for item in meta["enums"]["contract_status"]}
+    assert "CANCELED" in statuses
+    assert meta["labels"]["CANCELED"]
+
+    _err(
+        client.post(
+            f"/api/v1/contracts/{created['id']}/status",
+            json={"status": "ACTIVE", "reason": "尝试恢复"},
+            headers=contract_h,
+        ),
+        422,
+        "已作废合同不能变更状态",
+        3000,
+    )
+    _err(
+        client.put(
+            f"/api/v1/contracts/{created['id']}",
+            json={"name": created["name"], "remark": "终态修改"},
+            headers=contract_h,
+        ),
+        422,
+        "已作废合同不能修改",
+        3000,
+    )
+    _err(
+        client.post(
+            f"/api/v1/contracts/{created['id']}/seal",
+            json={"seal_status": "SEALED"},
+            headers=contract_h,
+        ),
+        422,
+        "已作废合同不能办理用印",
+        3000,
+    )
+    _err(
+        client.post(f"/api/v1/contracts/{created['id']}/activate", headers=contract_h),
+        422,
+        "已作废合同不能激活",
+        3000,
+    )
+    _err(
+        client.post(
+            f"/api/v1/contracts/{created['id']}/attachments",
+            json={"type": "正本", "file_id": 1, "version": 1},
+            headers=contract_h,
+        ),
+        422,
+        "已作废合同不能新增附件",
+        3000,
+    )
+    _err(
+        client.post(
+            f"/api/v1/contracts/{created['id']}/projects",
+            json={"project_id": demo["project_ids"][0], "amount_allocated": "100"},
+            headers=contract_h,
+        ),
+        422,
+        "已作废合同不能新增项目分摊",
+        3000,
+    )
+    risks = _ok(client.get("/api/v1/contracts/risks", headers=contract_h))
+    assert all(item.get("contract_id") != created["id"] for item in risks)

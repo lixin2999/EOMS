@@ -152,13 +152,14 @@
         <el-table-column prop="owner_name" label="负责人" width="96">
           <template #default="{ row }">{{ row.owner_name || '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="220" fixed="right">
           <template #default="{ row }">
             <div class="table-actions">
               <el-button link type="primary" @click.stop="goDetail(row)">详情</el-button>
               <el-button v-if="canCreate && row.status === 'DRAFT'" link type="success" @click.stop="submitRow(row)">提交审批</el-button>
               <el-button v-if="canManage && ['DRAFT', 'SIGNED'].includes(row.status)" link type="success" @click.stop="activate(row)">激活</el-button>
-              <el-button v-if="canManage && !['TERMINATED', 'ARCHIVED'].includes(row.status)" link type="danger" @click.stop="terminate(row)">终止</el-button>
+              <el-button v-if="canManage && !['TERMINATED', 'CANCELED', 'ARCHIVED'].includes(row.status)" link type="danger" @click.stop="terminate(row)">终止</el-button>
+              <el-button v-if="canManage && !['TERMINATED', 'CANCELED', 'ARCHIVED'].includes(row.status)" link type="danger" @click.stop="voidContract(row)">作废</el-button>
             </div>
           </template>
         </el-table-column>
@@ -891,6 +892,23 @@ async function terminate(row) {
   }
   await contractApi.status(row.id, { status: 'TERMINATED', reason: reason.trim() })
   ElMessage.success('合同已终止')
+  await Promise.all([load(), loadRisks()])
+}
+
+async function voidContract(row) {
+  let reason = ''
+  try {
+    const result = await ElMessageBox.prompt('请输入作废原因（不少于 3 个字）', '作废合同', {
+      type: 'warning',
+      inputType: 'textarea',
+      inputValidator: (value) => (value && value.trim().length >= 3 ? true : '请填写不少于 3 个字的原因')
+    })
+    reason = result.value
+  } catch {
+    return
+  }
+  await contractApi.status(row.id, { status: 'CANCELED', reason: reason.trim() })
+  ElMessage.success('合同已作废')
   await Promise.all([load(), loadRisks()])
 }
 
