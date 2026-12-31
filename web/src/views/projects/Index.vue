@@ -25,7 +25,7 @@
       <div class="stat-card">
         <div class="stat-label">合同总额</div>
         <div class="stat-value small"><money-text :value="sumContract" symbol /></div>
-        <div class="stat-foot">预算总额 <money-text :value="sumBudget" short /></div>
+        <div class="stat-foot">费用策划总额 <money-text :value="sumBudget" short /></div>
       </div>
       <div class="stat-card">
         <div class="stat-label">平均进度</div>
@@ -94,7 +94,7 @@
         <el-table-column label="合同额" width="130" align="right">
           <template #default="{ row }"><money-text :value="row.contract_amount" short /></template>
         </el-table-column>
-        <el-table-column label="预算" width="130" align="right">
+        <el-table-column label="费用策划" width="130" align="right">
           <template #default="{ row }"><money-text :value="row.budget_amount" short /></template>
         </el-table-column>
         <el-table-column label="操作" width="90" fixed="right">
@@ -127,7 +127,7 @@
             <money-text :value="row.contract_amount" short />
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 4px; font-size: 12.5px">
-            <span class="muted">预算</span>
+            <span class="muted">费用策划</span>
             <money-text :value="row.budget_amount" short />
           </div>
         </div>
@@ -213,10 +213,18 @@
             </el-form-item>
           </el-col>
         </el-row>
+        <div class="section-title">费用策划</div>
+        <el-row :gutter="12">
+          <el-col v-for="item in COST_PLAN_ITEMS" :key="item.prop" :span="12">
+            <el-form-item :label="item.label">
+              <el-input-number v-model="createForm[item.prop]" :min="0" :precision="2" :step="10000" controls-position="right" style="width: 100%" />
+            </el-form-item>
+          </el-col>
+        </el-row>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="预算金额">
-              <el-input-number v-model="createForm.budget_amount" :min="0" :precision="2" :step="10000" controls-position="right" style="width: 100%" />
+            <el-form-item label="费用策划">
+              <el-input-number :model-value="createCostPlanTotal" disabled :precision="2" :step="10000" controls-position="right" style="width: 100%" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -345,6 +353,15 @@ const pageSize = ref(20)
 const viewMode = ref('table')
 const filters = ref({ stage: '', status: '', manager_id: null, dept_id: null, keyword: '' })
 
+const COST_PLAN_ITEMS = [
+  { prop: 'personnel_salary_amount', label: '人员工资' },
+  { prop: 'subcontract_cost_amount', label: '分包成本' },
+  { prop: 'office_equipment_amount', label: '办公设备' },
+  { prop: 'project_subsidy_amount', label: '项目补助' },
+  { prop: 'vehicle_expense_amount', label: '车辆费用' },
+  { prop: 'project_expense_amount', label: '项目费用' }
+]
+
 const createVisible = ref(false)
 const createRef = ref()
 const saving = ref(false)
@@ -374,6 +391,9 @@ const stageCount = computed(() => {
 })
 const sumContract = computed(() => rows.value.reduce((sum, row) => sum + Number(row.contract_amount || 0), 0))
 const sumBudget = computed(() => rows.value.reduce((sum, row) => sum + Number(row.budget_amount || 0), 0))
+const createCostPlanTotal = computed(() =>
+  COST_PLAN_ITEMS.reduce((sum, item) => sum + Number(createForm.value[item.prop] || 0), 0)
+)
 const avgProgress = computed(() => {
   if (!rows.value.length) return 0
   return Math.round(rows.value.reduce((sum, row) => sum + Number(row.progress || 0), 0) / rows.value.length)
@@ -436,7 +456,12 @@ function openCreate() {
     dept_id: auth.user.dept_id || deptOptions.value[0]?.id || null,
     plan_start: '',
     plan_end: '',
-    budget_amount: 0,
+    personnel_salary_amount: 0,
+    subcontract_cost_amount: 0,
+    office_equipment_amount: 0,
+    project_subsidy_amount: 0,
+    vehicle_expense_amount: 0,
+    project_expense_amount: 0,
     contract_amount: 0,
     secret_level: 'INTERNAL',
     description: ''
@@ -450,6 +475,7 @@ async function saveCreate() {
   try {
     const data = await projectApi.create({
       ...createForm.value,
+      budget_amount: createCostPlanTotal.value,
       original_no: (createForm.value.original_no || '').trim() || null
     })
     ElMessage.success('项目已创建')

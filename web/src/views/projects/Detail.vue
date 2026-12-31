@@ -36,7 +36,7 @@
       <div class="stat-card">
         <div class="stat-label">合同金额</div>
         <div class="stat-value small"><money-text :value="project.contract_amount" symbol /></div>
-        <div class="stat-foot">预算 <money-text :value="project.budget_amount" short /></div>
+        <div class="stat-foot">费用策划 <money-text :value="project.budget_amount" short /></div>
       </div>
       <div class="stat-card">
         <div class="stat-label">累计计收</div>
@@ -51,7 +51,7 @@
       <div class="stat-card">
         <div class="stat-label">项目毛利</div>
         <div class="stat-value small"><money-text :value="pnl.gross_profit" symbol colorize /></div>
-        <div class="stat-foot">预算使用率 {{ rawPercent(Number(pnl.budget_usage || 0) * 100) }}</div>
+        <div class="stat-foot">费用策划使用率 {{ rawPercent(Number(pnl.budget_usage || 0) * 100) }}</div>
       </div>
       <div class="stat-card">
         <div class="stat-label">任务完成</div>
@@ -86,7 +86,13 @@
                 <div class="info-item"><span class="label">实际开始</span><span class="value">{{ date(project.actual_start) }}</span></div>
                 <div class="info-item"><span class="label">实际结束</span><span class="value">{{ date(project.actual_end) }}</span></div>
                 <div class="info-item"><span class="label">合同金额</span><span class="value"><money-text :value="project.contract_amount" /></span></div>
-                <div class="info-item"><span class="label">预算金额</span><span class="value"><money-text :value="project.budget_amount" /></span></div>
+                <div class="info-item"><span class="label">费用策划</span><span class="value"><money-text :value="project.budget_amount" /></span></div>
+                <div class="info-item"><span class="label">人员工资</span><span class="value"><money-text :value="project.personnel_salary_amount" /></span></div>
+                <div class="info-item"><span class="label">分包成本</span><span class="value"><money-text :value="project.subcontract_cost_amount" /></span></div>
+                <div class="info-item"><span class="label">办公设备</span><span class="value"><money-text :value="project.office_equipment_amount" /></span></div>
+                <div class="info-item"><span class="label">项目补助</span><span class="value"><money-text :value="project.project_subsidy_amount" /></span></div>
+                <div class="info-item"><span class="label">车辆费用</span><span class="value"><money-text :value="project.vehicle_expense_amount" /></span></div>
+                <div class="info-item"><span class="label">项目费用</span><span class="value"><money-text :value="project.project_expense_amount" /></span></div>
                 <div class="info-item"><span class="label">密级</span><span class="value">{{ labelOf(SECRET_LEVELS, project.secret_level) }}</span></div>
                 <div class="info-item"><span class="label">创建时间</span><span class="value">{{ datetime(project.created_at) }}</span></div>
                 <div v-if="project.close_reason" class="info-item" style="grid-column: span 2">
@@ -138,9 +144,9 @@
                 <el-descriptions-item label="累计报销"><money-text :value="pnl.expense" /></el-descriptions-item>
                 <el-descriptions-item label="项目毛利"><money-text :value="pnl.gross_profit" colorize /></el-descriptions-item>
                 <el-descriptions-item label="毛利率">{{ percent(pnl.gross_margin) }}</el-descriptions-item>
-                <el-descriptions-item label="预算金额"><money-text :value="pnl.budget_amount" /></el-descriptions-item>
+                <el-descriptions-item label="费用策划"><money-text :value="pnl.budget_amount" /></el-descriptions-item>
                 <el-descriptions-item label="成本偏差"><money-text :value="pnl.cost_variance" colorize /></el-descriptions-item>
-                <el-descriptions-item label="预算使用率">{{ rawPercent(Number(pnl.budget_usage || 0) * 100) }}</el-descriptions-item>
+                <el-descriptions-item label="费用策划使用率">{{ rawPercent(Number(pnl.budget_usage || 0) * 100) }}</el-descriptions-item>
               </el-descriptions>
               <div class="section-title">科目构成</div>
               <div class="tag-row">
@@ -510,9 +516,15 @@
             <el-form-item label="计划结束"><el-date-picker v-model="editForm.plan_end" type="date" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item>
           </el-col>
         </el-row>
+        <div class="section-title">费用策划</div>
+        <el-row :gutter="12">
+          <el-col v-for="item in COST_PLAN_ITEMS" :key="item.prop" :span="12">
+            <el-form-item :label="item.label"><el-input-number v-model="editForm[item.prop]" :min="0" :precision="2" controls-position="right" style="width: 100%" /></el-form-item>
+          </el-col>
+        </el-row>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="预算金额"><el-input-number v-model="editForm.budget_amount" :min="0" :precision="2" controls-position="right" style="width: 100%" /></el-form-item>
+            <el-form-item label="费用策划"><el-input-number :model-value="editCostPlanTotal" disabled :precision="2" controls-position="right" style="width: 100%" /></el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item label="合同金额"><el-input-number v-model="editForm.contract_amount" :min="0" :precision="2" controls-position="right" style="width: 100%" /></el-form-item>
@@ -692,7 +704,7 @@
           </el-select>
         </el-form-item>
         <template v-if="changeForm.type === 'BUDGET'">
-          <el-form-item label="变更后预算" required>
+          <el-form-item label="变更后费用策划" required>
             <el-input-number v-model="changeForm.after.budget_amount" :min="0" :precision="2" controls-position="right" style="width: 100%" />
           </el-form-item>
         </template>
@@ -886,6 +898,14 @@ const ARCHIVE_TYPES = {
   OTHER: '其他资料'
 }
 const MEMBER_ROLES = { PM: '项目经理', MEMBER: '成员', OBSERVER: '观察者' }
+const COST_PLAN_ITEMS = [
+  { prop: 'personnel_salary_amount', label: '人员工资' },
+  { prop: 'subcontract_cost_amount', label: '分包成本' },
+  { prop: 'office_equipment_amount', label: '办公设备' },
+  { prop: 'project_subsidy_amount', label: '项目补助' },
+  { prop: 'vehicle_expense_amount', label: '车辆费用' },
+  { prop: 'project_expense_amount', label: '项目费用' }
+]
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -1039,6 +1059,9 @@ async function loadAll() {
 /* ---------------------------------------------------------------- 主档操作 */
 const editVisible = ref(false)
 const editForm = ref({})
+const editCostPlanTotal = computed(() =>
+  COST_PLAN_ITEMS.reduce((sum, item) => sum + Number(editForm.value[item.prop] || 0), 0)
+)
 
 function openEditProject() {
   editForm.value = {
@@ -1049,7 +1072,12 @@ function openEditProject() {
     dept_id: project.value.dept_id,
     plan_start: project.value.plan_start,
     plan_end: project.value.plan_end,
-    budget_amount: Number(project.value.budget_amount || 0),
+    personnel_salary_amount: Number(project.value.personnel_salary_amount || 0),
+    subcontract_cost_amount: Number(project.value.subcontract_cost_amount || 0),
+    office_equipment_amount: Number(project.value.office_equipment_amount || 0),
+    project_subsidy_amount: Number(project.value.project_subsidy_amount || 0),
+    vehicle_expense_amount: Number(project.value.vehicle_expense_amount || 0),
+    project_expense_amount: Number(project.value.project_expense_amount || 0),
     contract_amount: Number(project.value.contract_amount || 0),
     secret_level: project.value.secret_level,
     description: project.value.description || '',
@@ -1067,6 +1095,7 @@ async function saveProject() {
   try {
     await projectApi.update(projectId.value, {
       ...editForm.value,
+      budget_amount: editCostPlanTotal.value,
       original_no: (editForm.value.original_no || '').trim() || null
     })
     ElMessage.success('项目已更新')

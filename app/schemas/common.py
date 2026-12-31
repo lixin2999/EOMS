@@ -149,6 +149,12 @@ class ProjectIn(InModel):
     plan_start: date | None = None
     plan_end: date | None = None
     budget_amount: Decimal = Decimal("0")
+    personnel_salary_amount: Decimal = Decimal("0")
+    subcontract_cost_amount: Decimal = Decimal("0")
+    office_equipment_amount: Decimal = Decimal("0")
+    project_subsidy_amount: Decimal = Decimal("0")
+    vehicle_expense_amount: Decimal = Decimal("0")
+    project_expense_amount: Decimal = Decimal("0")
     contract_amount: Decimal = Decimal("0")
     secret_level: str = "INTERNAL"
     description: str | None = Field(default=None, max_length=2000)
@@ -165,6 +171,12 @@ class ProjectUpdateIn(InModel):
     plan_start: date | None = None
     plan_end: date | None = None
     budget_amount: Decimal | None = None
+    personnel_salary_amount: Decimal | None = None
+    subcontract_cost_amount: Decimal | None = None
+    office_equipment_amount: Decimal | None = None
+    project_subsidy_amount: Decimal | None = None
+    vehicle_expense_amount: Decimal | None = None
+    project_expense_amount: Decimal | None = None
     contract_amount: Decimal | None = None
     secret_level: str | None = None
     description: str | None = None

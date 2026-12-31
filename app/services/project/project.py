@@ -82,6 +82,27 @@ def get_project(db: Session, ctx: ScopeContext, project_id: int) -> Project:
     return project
 
 
+COST_PLAN_ITEMS: tuple[tuple[str, str], ...] = (
+    ("personnel_salary_amount", "人员工资"),
+    ("subcontract_cost_amount", "分包成本"),
+    ("office_equipment_amount", "办公设备"),
+    ("project_subsidy_amount", "项目补助"),
+    ("vehicle_expense_amount", "车辆费用"),
+    ("project_expense_amount", "项目费用"),
+)
+
+
+def _cost_plan_item_amount(payload: dict[str, Any], field: str, label: str) -> Decimal:
+    amount = to_decimal(payload.get(field), field_name=label)
+    if amount < 0:
+        raise BusinessRuleError(f"{label}不能为负数")
+    return amount
+
+
+def _cost_plan_total(values: dict[str, Decimal]) -> Decimal:
+    return sum((values[field] for field, _ in COST_PLAN_ITEMS), Decimal("0.00")).quantize(Decimal("0.01"))
+
+
 def _check_user(db: Session, user_id: int | None, company_id: int) -> User | None:
     if not user_id:
         return None
@@ -99,6 +120,16 @@ def create_project(db: Session, user: User, ctx: ScopeContext, payload: dict[str
     plan_end = to_date(payload.get("plan_end"))
     if plan_start and plan_end and plan_end < plan_start:
         raise BusinessRuleError("计划结束日期不能早于开始日期")
+    cost_plan_values = {
+        field: _cost_plan_item_amount(payload, field, label) for field, label in COST_PLAN_ITEMS
+    }
+    if any(field in payload for field, _ in COST_PLAN_ITEMS):
+        budget_amount = _cost_plan_total(cost_plan_values)
+    else:
+        # 兼容未拆分费用策划子项的历史调用：直接使用传入的预算/费用策划合计
+        budget_amount = to_decimal(payload.get("budget_amount"), field_name="费用策划")
+        if budget_amount < 0:
+            raise BusinessRuleError("费用策划不能为负数")
     project = Project(
         company_id=user.company_id,
         dept_id=payload.get("dept_id") or user.dept_id,
@@ -113,7 +144,8 @@ def create_project(db: Session, user: User, ctx: ScopeContext, payload: dict[str
         status=ProjectStatus.DRAFT.value,
         plan_start=plan_start,
         plan_end=plan_end,
-        budget_amount=to_decimal(payload.get("budget_amount"), field_name="预算金额"),
+        budget_amount=budget_amount,
+        **cost_plan_values,
         contract_amount=to_decimal(payload.get("contract_amount"), field_name="合同金额"),
         progress=0,
         secret_level=str(payload.get("secret_level") or "INTERNAL"),
@@ -177,6 +209,20 @@ def update_project(db: Session, user: User, ctx: ScopeContext, project_id: int, 
         project.description = str(payload["description"])[:2000]
     if payload.get("secret_level") is not None:
         project.secret_level = str(payload["secret_level"])
+    if any(field in payload for field, _ in COST_PLAN_ITEMS):
+        for field, label in COST_PLAN_ITEMS:
+            if field in payload and payload.get(field) is not None:
+                setattr(project, field, _cost_plan_item_amount(payload, field, label))
+        project.budget_amount = _cost_plan_total(
+            {field: getattr(project, field) for field, _ in COST_PLAN_ITEMS}
+        )
+    elif payload.get("budget_amount") is not None:
+        budget_amount = to_decimal(payload.get("budget_amount"), field_name="费用策划")
+        if budget_amount < 0:
+            raise BusinessRuleError("费用策划不能为负数")
+        project.budget_amount = budget_amount
+    if payload.get("contract_amount") is not None:
+        project.contract_amount = to_decimal(payload.get("contract_amount"), field_name="合同金额")
     project.version = int(project.version or 1) + 1
     db.flush()
     write_audit(
