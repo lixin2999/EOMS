@@ -1704,6 +1704,7 @@
 - **合同“已作废”状态**：后端 `ContractStatus` 新增 `CANCELED`，状态标签为“已作废”；前端合同状态常量、列表/详情操作与审计动作文案同步支持。
 - **作废操作**：合同列表与详情新增“作废”操作，必须填写不少于 3 个字的作废原因，提交后写入合同备注与操作审计（`CONTRACT_CANCELED`）。
 - **合同删除影响评估脚本**：新增 `scripts/assess_contract_delete.py`，按合同编号或 ID 只读检查合同子表、财务单据、核销明细、供应商项目分摊、审批流程、附件/通知与审计日志引用。
+- **合同受控清理脚本**：新增 `scripts/cleanup_contract.py`，默认仅预览，仅允许清理状态为 `CANCELED` 的合同；对未付款应付单、未核销付款计划等做前置校验，遇到付款、核销、审批、通知等未预期引用即中止；保留审计日志并新增 `DELETE_CONTRACT` 审计，支持通过 `--delete-files` 选择性清理未被其他业务引用的合同文件记录与存储对象。
 
 **变更/优化**
 
@@ -1725,21 +1726,23 @@
 1. 拉取最新代码并同时重建 `api` 与 `nginx` 镜像，重启 `api`、`worker`、`beat`、`nginx`。
 2. 无需执行 Alembic 迁移；浏览器强制刷新以加载新前端资源。
 3. 如需将历史合同作废并清理关联付款/待办，将 `scripts/void_contract.py` 同步到远程部署目录后先预览再执行 `--execute`。
-4. 删除合同前先运行 `python scripts/assess_contract_delete.py <合同编号或ID>`，仅在所有业务关联为 0 且完成备份后执行删除。
+4. 删除合同前先运行 `python scripts/assess_contract_delete.py <合同编号或ID>` 评估影响；确认清理后先备份，再运行 `python scripts/cleanup_contract.py <合同编号或ID>` 预览，最后追加 `--execute` 执行，需要清理未被其他业务引用的合同文件时再追加 `--delete-files`。
 
 **验证情况**
 
 - 新增 `tests/test_16_v11_crm_contract_finance.py::test_contract_canceled_status_is_terminal`，覆盖作废原因校验、作废成功、元数据枚举、终态拦截（修改/状态变更/用印/激活/附件/项目分摊）与风险列表排除。
 - 合同生命周期、合同变更/附件/分摊与新建合同相关回归用例通过。
+- 受控清理脚本完成本地 SQLite 冒烟验证：有效合同拒绝清理、存在付款单时中止、未付款应付/付款计划/相对方按序清理、共享文件保留、`DELETE_CONTRACT` 审计写入。
 - `ruff check` 通过；`npm run build` 通过。
 
 **已知限制**
 
 - 页面“作废合同”操作仅变更合同主档状态，不会自动作废关联付款单或合同待办；如需批量作废关联单据请使用 `scripts/void_contract.py --execute`。
-- 合同删除影响评估脚本只读检查数据库引用，不会自动删除数据或 MinIO/本地附件文件。
+- 合同删除影响评估脚本只读检查数据库引用，不会自动删除数据或 MinIO/本地附件文件；受控清理脚本仅在 `--execute` 且无未预期引用时删除数据库记录，文件及存储对象还需显式传入 `--delete-files`。
 
 **关联文档**
 
 - `release.md`：本版本记录。
 - `scripts/void_contract.py`：合同及其关联付款/待办作废脚本。
 - `scripts/assess_contract_delete.py`：合同删除影响只读评估脚本。
+- `scripts/cleanup_contract.py`：已作废合同受控物理清理脚本。
